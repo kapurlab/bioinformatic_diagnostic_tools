@@ -686,6 +686,7 @@ addEventListener('storage',e=>{if(e.key===THEME_KEY)applyTheme(preferredTheme(),
  .updates li.ugroup ul{font-weight:400;margin-top:2px}
  .updates li{margin:2px 0}
  .updates .uheldnote{border-bottom:1px dotted currentColor;cursor:help}
+ .updates .upending{margin-top:6px;color:var(--muted)}
  .updates a.uheldnote{color:inherit;text-decoration:none;cursor:pointer}
  .updates .uactions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
  .updates button.u{background:var(--accent);color:var(--button-ink)}
@@ -1115,7 +1116,12 @@ function versionBlock(t){
           : "tools.yml keeps this tool at the version you validated (updates: report). "
             + "To move it deliberately:\\n    bin/bdtools update " + t.name
             + " --allow-report-only")}">${esc(rel.latest)} available</span>`
-      : '';
+      // Site deployment: a release past the tools.yml pin. Nothing here can
+      // install it — sync stops at the pin — so it is named, not offered.
+      : (rel && rel.unpinned)
+        ? `<span class="vheld" title="${esc(rel.unpinned + " is released but not pinned yet. "
+            + "It arrives when bdtools is updated.")}">${esc(rel.unpinned)} not pinned yet</span>`
+        : '';
     bits.push(`<span class="vtool" title="GUI release">${esc(t.version)}</span>${newer}`);
   }
   for(const p of (t.packages||[])){
@@ -1335,8 +1341,11 @@ function renderUpdates(d){
   }
   const items = d.items || [];
   for(const i of items){
+    // `target` is where the button moves this tool when that is not the newest
+    // tag: on a site deployment, sync moves a checkout to its tools.yml pin.
     if(i.kind === 'tool') releaseInfo[i.name] = {
-      latest: i.latest, newer: !!i.newer_exists, offered: !!i.update_available };
+      latest: i.target || i.latest, newer: !!i.newer_exists, offered: !!i.update_available,
+      unpinned: i.unpinned || '' };
   }
   const avail = items.filter(i=>i.update_available);
   // Repos the check could NOT reach (no outbound network on this host — typical
@@ -1363,13 +1372,25 @@ function renderUpdates(d){
   // it. Same treatment as held — named, never offered — because the CLI would
   // refuse it too, and a button that leads to a refusal is worse than no button.
   const kept = items.filter(i=>i.report_only && i.newer_exists);
+  // Released but not pinned: on a site deployment the Deploy button runs
+  // `bdtools sync`, which moves a checkout to its tools.yml pin and never past
+  // it. A tag newer than the pin is therefore news, not an update — no button,
+  // no count. Offering it was a loop: Deploy said "already at the pin" and the
+  // same offer came straight back (Ames, 2026-12-01).
+  const unpinned = items.filter(i=>i.kind==='tool' && i.unpinned);
+  const pendingNote = unpinned.length
+    ? `<div class="upending">` + unpinned.map(i =>
+        `${esc(i.label)} ${esc(i.unpinned)} is released but not pinned yet. `
+        + `It arrives when bdtools is updated.`).join('<br>') + `</div>`
+    : '';
   if(!avail.length){
     if(failed.length){
       // Nothing offerable AND the check ran blind: a warning banner, never the
       // green "Up to date" line.
       box.className='updates blind';
       box.innerHTML = blindNote
-        + ` <a href="#" onclick="checkUpdates(true);return false">Re-check</a>`;
+        + ` <a href="#" onclick="checkUpdates(true);return false">Re-check</a>`
+        + pendingNote;
       return;
     }
     box.className='updates current';
@@ -1429,7 +1450,8 @@ function renderUpdates(d){
         + `</div>`
       : '';
     box.innerHTML = `✓ Up to date.${note}${keptNote} `
-      + `<a href="#" onclick="checkUpdates(true);return false" style="color:inherit">Re-check</a>`;
+      + `<a href="#" onclick="checkUpdates(true);return false" style="color:inherit">Re-check</a>`
+      + pendingNote;
     setKeptPanel(keptPanel);
     return;
   }
@@ -1467,7 +1489,7 @@ function renderUpdates(d){
     { key: 'tool',    items: avail.filter(i=>i.kind!=='suite' && i.kind!=='package' && i.kind!=='env' && i.name!=='bdtools'),
       label: syncMode ? 'Deploy tool updates' : 'Install tool updates', target: 'all', count: true,
       what: syncMode
-        ? "each GUI's own release, into this site's shared checkouts — code only (bdtools sync)"
+        ? "each of this site's shared checkouts moved to its tools.yml pin (one deployed on a branch: to that branch's newest commit) — code only (bdtools sync)"
         : "each GUI's own release — new tag + environment rebuild" },
     { key: 'package', items: avail.filter(i=>i.kind==='package'),
       label: 'Update conda packages', target: 'packages:all', count: true,
@@ -1499,7 +1521,10 @@ function renderUpdates(d){
       }
       const kind = g.key==='package' ? ' <span class="ukind">conda package</span>'
                  : g.key==='tool'    ? ' <span class="ukind">app release</span>' : '';
-      return `<li><b>${esc(i.label)}</b>${kind}: ${esc(i.installed)} → <b>${esc(i.latest)}</b></li>`;
+      // A site checkout AHEAD of its pin is still moved by sync — back to the
+      // pin. Say so, rather than let an older version read as an upgrade.
+      const back = i.back_to_pin ? ` (back to the tools.yml pin)` : '';
+      return `<li><b>${esc(i.label)}</b>${kind}: ${esc(i.installed)} → <b>${esc(i.target || i.latest)}</b>${back}</li>`;
     }).join('');
     return `<li class="ugroup"><span class="ustep">${idx+1}</span> ${esc(g.label)}<ul>${rows}</ul></li>`;
   }).join('');
@@ -1507,6 +1532,7 @@ function renderUpdates(d){
     + `<span class="uactions">${actions}</span></div>`
     + (blindNote ? `<div style="margin-top:6px">${blindNote}</div>` : '')
     + `<ul class="usteps">${li}</ul>`
+    + pendingNote
     + `<div class="udesc" style="margin-top:6px">`
     // Explain only the kinds actually on screen. Naming all three when one is
     // offered is noise, and the "left to right" instruction is meaningless then.
@@ -1582,7 +1608,7 @@ async function applyUpdates(target,btn){
         : target.startsWith('packages:')
           ? 'Update conda packages now? This installs the newest release of the pinned analysis software into the tool environments; it may take several minutes.'
           : updateModeG==='sync'
-            ? "Deploy tool updates now? This moves this site's shared checkouts to their latest code (no environment rebuild)."
+            ? "Deploy tool updates now? This moves each of this site's shared checkouts to its tools.yml pin (one deployed on a branch: to that branch's newest commit). No environment rebuild."
             : 'Install tool updates now? This rebuilds environments and may take several minutes.';
   if(!(await askOnPage({message:ask,okLabel:'Update'}))) return;
   document.querySelectorAll('.updates button').forEach(b=>b.disabled=true);

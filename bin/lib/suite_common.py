@@ -267,7 +267,7 @@ def _parse_update_line(line):
     # dashboard's "Install tool updates" targets `all`, so without this one click
     # reaches every tool in the manifest.
     report_only = not tool_is_updatable(name)
-    return {
+    rec = {
         "name": name,
         "label": pretty(name),
         "installed": installed or "—",
@@ -280,6 +280,145 @@ def _parse_update_line(line):
         # to "package" (conda software inside its env) or "suite" (bdtools itself).
         # The banner groups by this and orders the buttons by it.
         "kind": "tool",
+    }
+    # Everything above is what `bdtools update` delivers: the newest tag. A SITE
+    # checkout is moved by `bdtools sync` instead, and sync moves it to the
+    # tools.yml pin, never to a tag the pin does not name. Judging a site tool by
+    # the newest tag offered an update the button could not deliver: on the Ames
+    # HPC (2026-12-01) the banner said "vSNP3 v0.4.167 → v0.4.167.2", Deploy ran
+    # `bdtools sync all`, sync said "already at the pin (v0.4.167)", and the same
+    # offer came straight back — forever, because the pin bump had never been
+    # committed. So a site tool is judged by what sync will do to it.
+    if tool_source_kind(name) == "site":
+        rec.update(_site_update_fields(name, field("pinned"), latest, check_failed))
+    return rec
+
+
+# A release tag as check-updates.sh:latest_tag admits one: v<N>(.<N>)* and an
+# optional suffix. Compared as numbers, the way `sort -V` picked `latest`: as
+# strings "v0.4.167.10" < "v0.4.167.9", and four-part tags (v0.4.167.2) are real.
+_RELEASE_TAG = re.compile(r"^v(\d+(?:\.\d+)*)(.*)$")
+
+
+def version_key(tag):
+    """'v0.4.167.2' -> ((0, 4, 167, 2), ''), or None for a non-release ref."""
+    m = _RELEASE_TAG.match(tag or "")
+    if not m:
+        return None
+    return tuple(int(p) for p in m.group(1).split(".")), m.group(2)
+
+
+def _git(directory, *args, timeout=15):
+    """(returncode, stdout) of one git command in `directory`; (None, '') if git
+    could not be run at all. Never prompts: a credential prompt in a background
+    check would hang it until the timeout."""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    try:
+        r = subprocess.run(["git", "-C", directory] + list(args), env=env,
+                           capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None, ""
+    return r.returncode, r.stdout.strip()
+
+
+def site_sync_plan(name, pin):
+    """What `bdtools sync <name>` would do to this site checkout, decided the way
+    sync.sh:sync_one decides it.
+
+    {"deploy": "pin" | "branch" | "none", "branch": str,
+     "moves": True | False | None, "back": bool}
+
+    deploy "pin": a detached checkout; sync checks out the tools.yml pin. It moves
+      when the checkout's commit is not the pin's commit. Commits, not names:
+      `git describe` names one tag when two share a commit, and a name-based test
+      would then offer a move that changes nothing, every time.
+    deploy "branch": a checkout on a branch; sync fast-forwards it to origin's
+      tip of that branch and ignores the pin. It moves when origin's tip is a
+      commit the checkout does not already contain. None = origin could not be
+      read, so whether it would move is unknown.
+    deploy "none": no checkout git can open; sync skips it.
+    back: the move goes to an older commit (the checkout is ahead of its pin).
+    """
+    plan = {"deploy": "none", "branch": "", "moves": False, "back": False}
+    try:
+        import tool_launch
+        directory = tool_launch.tool_dir(name)
+    except Exception:
+        return plan
+    if not os.path.isdir(os.path.join(directory, ".git")):
+        return plan
+    rc, head = _git(directory, "rev-parse", "--verify", "-q", "HEAD")
+    if rc != 0 or not head:
+        return plan
+    rc, branch = _git(directory, "symbolic-ref", "--short", "-q", "HEAD")
+    if rc == 0 and branch:
+        plan.update(deploy="branch", branch=branch)
+        rc, out = _git(directory, "ls-remote", "origin", "refs/heads/" + branch,
+                       timeout=60)
+        if rc != 0:
+            plan["moves"] = None
+            return plan
+        tip = out.split()[0] if out else ""
+        # No such branch on origin: sync refuses ("nothing to sync to").
+        if not tip or tip == head:
+            return plan
+        # Origin's tip already inside HEAD: the checkout is AHEAD, and sync
+        # refuses to touch a branch with local commits. Anything else (a tip this
+        # checkout has never fetched, or one it lacks) is a move sync can make.
+        rc, _ = _git(directory, "merge-base", "--is-ancestor", tip, "HEAD")
+        plan["moves"] = rc != 0
+        return plan
+    plan["deploy"] = "pin"
+    if not pin:
+        return plan            # sync: "no version pin in manifest — skipped"
+    rc, pin_commit = _git(directory, "rev-parse", "--verify", "-q", pin + "^{commit}")
+    if rc != 0 or not pin_commit:
+        plan["moves"] = True   # the pin's tag is not fetched here yet; sync fetches it
+        return plan
+    if pin_commit == head:
+        return plan
+    plan["moves"] = True
+    rc, _ = _git(directory, "merge-base", "--is-ancestor", pin_commit, "HEAD")
+    plan["back"] = rc == 0
+    return plan
+
+
+def _site_update_fields(name, pinned, latest, check_failed):
+    """The update-record fields for a site checkout: what `bdtools sync` delivers.
+
+    update_available — sync would move this checkout. The only thing the Deploy
+      button can do, so the only thing it may be offered for.
+    target — where it moves to: the pin, or the branch tip for a branch deploy.
+    unpinned — a release tag newer than the pin (compared as versions). Reported,
+      never offered: sync cannot reach it until tools.yml pins it, which arrives
+      with a bdtools update. Only for pin deploys; a branch deploy ignores the pin.
+    report_only — always False here. tools.yml `updates:` governs `bdtools update`;
+      sync moves every site checkout to its pin regardless (sync.sh header), so
+      naming a site tool "report-only" with an `update --allow-report-only`
+      remedy would send the user to a command that refuses site trees.
+    """
+    plan = site_sync_plan(name, pinned)
+    blind = bool(check_failed) or plan["moves"] is None
+    # Offline, sync's own fetch fails before it moves anything.
+    moves = bool(plan["moves"]) and not blind
+    if plan["deploy"] == "branch":
+        target = "newest on " + plan["branch"]
+    else:
+        target = pinned or "—"
+    newest, pin_v = version_key(latest), version_key(pinned)
+    unpinned = (latest if plan["deploy"] == "pin" and not blind
+                and newest and pin_v and newest > pin_v else "")
+    return {
+        "source": "site",
+        "deploy": plan["deploy"],
+        "pinned": pinned or "—",
+        "target": target,
+        "update_available": moves,
+        "newer_exists": moves,
+        "report_only": False,
+        "check_failed": blind,
+        "back_to_pin": moves and plan["back"],
+        "unpinned": unpinned,
     }
 
 

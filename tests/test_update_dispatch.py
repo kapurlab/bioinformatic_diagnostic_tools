@@ -32,7 +32,7 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 LIB_FILES = ("suite_common.py", "tool_launch.py", "site_paths.py", "manifest.py",
-             "config_hygiene.py", "packages.py")
+             "config_hygiene.py", "packages.py", "env_spec.py")
 
 
 def load_module(name, path):

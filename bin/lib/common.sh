@@ -1433,6 +1433,177 @@ say_conda() {   # CONDA
   fi
 }
 
+# ---- why a conda solve stopped ------------------------------------------------
+# A failed `conda install --dry-run` is not always "these versions conflict".
+# Conda can stop before it solves anything, and then the env has told us nothing:
+#   • a pin in conda's own settings (pinned_packages in a .condarc, the
+#     CONDA_PINNED_PACKAGES variable, or the env's conda-meta/pinned) holds a
+#     package at another version — SpecsConfigurationConflictError;
+#   • it could not download the package lists (network, proxy, certificates,
+#     an unaccepted channel licence).
+# Both used to be reported as "these versions cannot coexist in the existing env
+# … this is a property of the env, not a failed download", and recorded so the
+# update was never offered again. On SciComp (2026-12-08) the cause was one line
+# in the user's own ~/.condarc, `pinned_packages: [sra-tools=3.0.10]`, and the
+# message sent him to rebuild the env. Only a solve that ran and said no is
+# evidence about the env; everything else is said plainly and not recorded.
+
+# The one-line reason a solve failed, out of conda's ~200-line dependency tree.
+# The tree is worth keeping in a log; it is not worth being the whole answer.
+#
+# Several shapes have to be recognised, and the FIRST version of this matched only
+# one of them — so a Mac user got "these versions cannot coexist" with no reason
+# printed at all, which is worse than the tree:
+#   • "requires X, but none of the providers can be installed"   (env conflict)
+#   • "nothing provides X needed by Y"                           (missing build)
+#   • "does not exist (perhaps a missing channel)"               (missing build)
+#   • "PackagesNotFoundError" / "not available from current channels"
+# Falls back to the first line under conda's own summary header, so something
+# useful is always printed.
+_solve_headline() {
+  local out
+  out="$(grep -m1 -E 'requires .*, but none of the providers can be installed|nothing provides .* needed by|does not exist \(perhaps a missing channel\)|not available from current channels|PackagesNotFoundError' "$1" 2>/dev/null || true)"
+  if [[ -z "${out}" ]]; then
+    out="$(sed -n '/Encountered problems while solving/,$p' "$1" 2>/dev/null \
+           | sed -n '2p' || true)"
+  fi
+  # conda's own exception line next ("CondaHTTPError: HTTP 000 …"). Before it, the
+  # fallback below took the first line with "failed" in it, which is conda's
+  # progress line "Collecting package metadata (repodata.json): failed" — printed
+  # just above the real error, and saying nothing about it (SciComp, 2026-12-08).
+  [[ -z "${out}" ]] && out="$(conda_error_line "$1")"
+  [[ -z "${out}" ]] && out="$(grep -E '[Ee]rror|[Ff]ailed' "$1" 2>/dev/null \
+                              | grep -m1 -vE '^(Collecting package metadata|Solving environment)' || true)"
+  out="$(printf '%s' "${out}" | sed 's/^[[:space:]]*-[[:space:]]*//;s/^[[:space:]]*//')"
+  # "…not available from current channels:" names the package on the NEXT line, so
+  # the headline alone would say nothing about WHICH package. Pull it in.
+  if [[ "${out}" == *: ]]; then
+    local nxt
+    nxt="$(grep -A3 -m1 -F "${out}" "$1" 2>/dev/null | sed -n '2,4p' \
+           | grep -m1 -E '^[[:space:]]*-' | sed 's/^[[:space:]]*-[[:space:]]*//' || true)"
+    [[ -n "${nxt}" ]] && out="${out} ${nxt}"
+  fi
+  printf '%s' "${out}"
+}
+
+# Is the failure "this build does not exist here" rather than "it conflicts with
+# what is in the env"? The remedy is completely different: rebuilding the env
+# cannot conjure a macOS build of a Linux-only package, so suggesting it there sends
+# someone on a long, futile rebuild. mlst 2.34+ is the live example — noarch, but it
+# depends on libxcrypt1, which has no macOS build at all.
+_solve_is_unavailable() {
+  grep -qE 'nothing provides|does not exist \(perhaps a missing channel\)|not available from current channels|PackagesNotFoundError' "$1" 2>/dev/null
+}
+
+
+# The exception line conda itself raised, e.g. "CondaHTTPError: HTTP 000 CONNECTION
+# FAILED for url …" or "SpecsConfigurationConflictError: Requested specs conflict
+# with configured specs." Empty when there is none.
+conda_error_line() {   # LOG
+  grep -m1 -E '^[A-Za-z]*(Error|Exception):' "$1" 2>/dev/null | sed 's/[[:space:]]*$//' || true
+}
+
+# LOG -> pin | unavailable | conflict | fetch | other
+#   pin          a pinned spec in conda's settings blocks the request (not the env)
+#   unavailable  the build does not exist for this platform      (evidence)
+#   conflict     the solve ran and the set cannot coexist         (evidence)
+#   fetch        conda could not download the package lists       (not evidence)
+#   other        conda stopped for some other reason              (not evidence)
+# The pin check comes first: conda prints "Collecting package metadata
+# (repodata.json): failed" above that error too.
+conda_failure_kind() {   # LOG
+  local f="$1"
+  if grep -qE 'SpecsConfigurationConflictError|Requested specs conflict with configured specs' "${f}" 2>/dev/null; then
+    echo pin
+  elif _solve_is_unavailable "${f}"; then
+    echo unavailable
+  elif grep -qE 'UnsatisfiableError|Encountered problems while solving|but none of the providers can be installed|Found conflicts|are incompatible|Could not solve for environment specs' "${f}" 2>/dev/null; then
+    echo conflict
+  elif grep -qE 'CondaHTTPError|CondaSSLError|SSLError|ProxyError|HTTP 000|CONNECTION FAILED|ConnectionError|Max retries exceeded|Could not resolve host|UnavailableInvalidChannel|CondaToSNonInteractiveError|Terms of Service have not been accepted|repodata\.json\): failed' "${f}" 2>/dev/null; then
+    echo fetch
+  else
+    echo other
+  fi
+}
+
+# The pinned specs conda named as blocking the request, one per line, from the
+# "pinned specs:" list under SpecsConfigurationConflictError.
+conda_conflicting_pins() {   # LOG
+  awk '/^[[:space:]]*pinned specs:/ { p = 1; next }
+       p && /^[[:space:]]*- / { sub(/^[[:space:]]*- /, ""); sub(/[[:space:]]+$/, ""); print; next }
+       p { exit }' "$1" 2>/dev/null || true
+}
+
+# Where a pinned spec is set: the env's conda-meta/pinned, a .condarc path, or
+# "envvars" (CONDA_PINNED_PACKAGES). Empty when it cannot be found.
+conda_pin_source() {   # CONDA ENVDIR SPEC
+  local conda="$1" envdir="$2" name="${3%%[=<>!~ ]*}"
+  if [[ -f "${envdir}/conda-meta/pinned" ]] \
+     && awk -v n="${name}" '{ s = $0; sub(/^[[:space:]]+/, "", s); sub(/[=<>!~ ].*/, "", s); if (s == n) f = 1 } END { exit !f }' \
+            "${envdir}/conda-meta/pinned" 2>/dev/null; then
+    printf '%s' "${envdir}/conda-meta/pinned"; return 0
+  fi
+  "${conda}" config --show-sources 2>/dev/null | awk -v n="${name}" '
+    /^==> .* <==$/       { src = $0; sub(/^==> /, "", src); sub(/ <==$/, "", src); inpin = 0; next }
+    /^pinned_packages:/  { inpin = 1; next }
+    /^[^ \t-]/           { inpin = 0 }
+    inpin && /^[ \t]*- / { v = $0; sub(/^[ \t]*- /, "", v); sub(/[=<>!~ ].*/, "", v)
+                           if (v == n) { printf "%s", src; exit } }' || true
+}
+
+# Say why conda stopped short of a solve, and what fixes it. Sets
+# CONDA_STOP_SUMMARY to one line for the run's closing summary. Records nothing:
+# the env was never asked, so there is nothing to remember about it.
+CONDA_STOP_SUMMARY=""
+explain_conda_stop() {   # TOOL KIND LOG CONDA ENVDIR
+  local tool="$1" kind="$2" logf="$3" conda="$4" envdir="$5"
+  local line pins p src
+  line="$(conda_error_line "${logf}")"
+  case "${kind}" in
+    pin)
+      pins="$(conda_conflicting_pins "${logf}")"
+      warn "${tool}: conda would not try these versions — a pin in conda's settings on this machine holds:"
+      while IFS= read -r p; do
+        [[ -n "${p}" ]] || continue
+        src="$(conda_pin_source "${conda}" "${envdir}" "${p}")"
+        info "    ${p}"
+        case "${src}" in
+          "")
+            info "      set somewhere in conda's settings; find it with:  ${conda} config --show-sources";;
+          envvars)
+            info "      set by the CONDA_PINNED_PACKAGES environment variable: unset it, then run this again";;
+          */conda-meta/pinned)
+            info "      set in the env's own pin file: ${src}"
+            info "      remove that line, then run this again";;
+          *)
+            info "      set in ${src}"
+            if [[ -w "${src}" ]]; then
+              info "      remove it:  ${conda} config --file ${src} --remove pinned_packages ${p}"
+            else
+              info "      that file is not yours to change; ask whoever looks after this conda"
+            fi;;
+        esac
+      done <<< "${pins}"
+      [[ -n "${pins}" ]] || info "    (find it with:  ${conda} config --show-sources — look for pinned_packages)"
+      info "  A setting on this machine, not a conflict in the env."
+      CONDA_STOP_SUMMARY="${tool}: a conda pin on this machine blocks the update ($(printf '%s' "${pins}" | tr '\n' ' ' | sed 's/ *$//')) — see above"
+      ;;
+    fetch)
+      warn "${tool}: conda could not download the package lists, so nothing was checked."
+      [[ -n "${line}" ]] && info "  conda: ${line}"
+      info "  A network, proxy or certificate problem on this machine, not a conflict in the env."
+      CONDA_STOP_SUMMARY="${tool}: conda could not reach its channels${line:+ — ${line}}"
+      ;;
+    *)
+      warn "${tool}: conda stopped before it could check these versions."
+      [[ -n "${line}" ]] && info "  conda: ${line}"
+      CONDA_STOP_SUMMARY="${tool}: conda stopped before solving${line:+ — ${line}}"
+      ;;
+  esac
+  info "  Nothing was changed and nothing recorded: once that is fixed, run this again."
+  info "  Full conda output: ${logf}"
+}
+
 # ---- room for an install -----------------------------------------------------
 # Every install asks bin/lib/storage.py whether the filesystems it is about to
 # write have room, and stops — exit 28 (ENOSPC), before writing anything — when

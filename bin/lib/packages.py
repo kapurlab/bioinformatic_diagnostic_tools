@@ -127,6 +127,18 @@ def pins_for(tool, specs=None):
 # question, answered by this env, and is not affected.
 GATE_VERSION = 2
 
+# Reasons that are not evidence about an env. Before 2026-12-08 update-packages
+# recorded ANY failed dry run as "cannot be installed here" — including solves
+# conda never ran: a pin in someone's conda settings (SciComp: pinned_packages
+# sra-tools=3.0.10 in ~/.condarc held sra-tools, mafft and blast), or package
+# lists it could not download. Such a record is dropped, so the next run tries
+# again. update-packages no longer writes them (conda_failure_kind, common.sh).
+_NOT_EVIDENCE = re.compile(
+    r"Collecting package metadata|repodata\.json|SpecsConfigurationConflict|"
+    r"configured specs|CondaHTTPError|CondaSSLError|SSLError|ProxyError|HTTP 000|"
+    r"CONNECTION FAILED|ConnectionError|Max retries exceeded|Could not resolve host|"
+    r"UnavailableInvalidChannel|CondaToS|Terms of Service|NotWritableError")
+
 
 def record_unsatisfiable(tool, package, version, reason=""):
     """Remember that <package>=<version> could not be installed for <tool> here.
@@ -407,6 +419,9 @@ def report(tools=None, use_network=True):
             # that runs now (see GATE_VERSION).
             if (tried and (tried.get("reason") or "").startswith("not installable on")
                     and tried.get("gate", 1) < GATE_VERSION):
+                tried = {}
+            # ...and never from a solve that did not run (see _NOT_EVIDENCE).
+            if tried and _NOT_EVIDENCE.search(tried.get("reason") or ""):
                 tried = {}
             blocked_version = tried.get("version", "")
             missing_target = ""

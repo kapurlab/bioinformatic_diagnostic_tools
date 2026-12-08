@@ -504,7 +504,11 @@ class CrossPlatformGateTests(unittest.TestCase):
             self.assertIn(plat, default)
 
     def test_a_blocked_platform_is_not_an_error(self):
-        body = self.script[self.script.index("badplats"):
+        # A platform whose solve RAN and said no is blocked, not failed. One whose
+        # solve never ran (no package lists, a settings pin) is neither: it is said
+        # and nothing is recorded (test_conda_stop.py) — so the slice starts after
+        # those are set aside.
+        body = self.script[self.script.index('badplats="${greal[*]:-}"'):
                            self.script.index("installable on ${PLATFORMS}")]
         self.assertIn("BLOCKED+=", body)
         self.assertNotIn("FAILED+=", body)

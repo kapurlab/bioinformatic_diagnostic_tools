@@ -48,6 +48,9 @@ for a in "$@"; do
   [[ "${a}" == "--dry-run" ]] && dry=1
   prev="${a}"
 done
+[[ "${FAKE_CONDA_STOP:-}" == "pin" ]] && { printf '%s\\n' "Collecting package metadata (repodata.json): failed" "" \
+  "SpecsConfigurationConflictError: Requested specs conflict with configured specs." \
+  "  requested specs:" "    - plotly<6" "  pinned specs:" "    - plotly=5.0"; exit 1; }
 [[ "${FAKE_CONDA_REFUSE:-0}" == "1" ]] && { echo "UnsatisfiableError: plotly needs a newer tenacity than the frozen one"; exit 1; }
 [[ ${dry} -eq 1 ]] && exit 0
 for a in "$@"; do
@@ -140,6 +143,19 @@ class CompleteEnv(unittest.TestCase):
         # A later success forgets the refusal.
         r = self.run_it(self.TOOL)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertFalse((self.home / "state" / f"{self.TOOL}.env-complete-blocked.json").exists())
+
+    def test_a_settings_pin_is_named_and_not_remembered(self):
+        # Conda stopped before solving: a pin in its settings (SciComp's
+        # ~/.condarc held sra-tools=3.0.10, 2026-12-08). The env was never asked,
+        # so nothing is recorded and the dashboard keeps offering the addition.
+        r = self.run_it(self.TOOL, extra_env={"FAKE_CONDA_STOP": "pin"})
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        out = r.stdout + r.stderr
+        self.assertIn("a pin in conda's settings", out)
+        self.assertIn("plotly=5.0", out)
+        self.assertNotIn("without changing packages already installed", out)
+        self.assertNotIn("plotly", self.installed())
         self.assertFalse((self.home / "state" / f"{self.TOOL}.env-complete-blocked.json").exists())
 
     def test_a_complete_env_is_left_alone(self):

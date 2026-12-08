@@ -119,7 +119,18 @@ complete_one() {   # complete_one TOOL SWEEP(0|1)
   info "  solving with every installed package frozen…"
   t_step=${SECONDS}
   if ! "${conda}" install --dry-run -y -p "${envdir}" --freeze-installed "${ch[@]}" "${missing[@]}" > "${solvelog}" 2>&1; then
+    # Conda stopped before solving (a pin in its settings, package lists it could
+    # not download): the env was never asked, so say why and record nothing —
+    # a refusal recorded here hides the button until the spec changes.
+    local kind; kind="$(conda_failure_kind "${solvelog}")"
+    if [[ "${kind}" != conflict && "${kind}" != unavailable ]]; then
+      explain_conda_stop "${tool}" "${kind}" "${solvelog}" "${conda}" "${envdir}"
+      FAILED+=("${CONDA_STOP_SUMMARY}")
+      return 0
+    fi
     warn "${tool}: ${names[*]} cannot be added without changing packages already installed — the environment was left exactly as it was."
+    local why; why="$(_solve_headline "${solvelog}")"
+    [[ -n "${why}" ]] && info "  conda: ${why}"
     info "  That is this command's promise. The fuller operations are deliberate acts:"
     info "    re-solve the whole spec additively (other packages may move):  bin/bdtools install ${tool} --rebuild"
     info "    build from nothing (sheds whatever the conflict comes from):    bin/bdtools install ${tool} --fresh"

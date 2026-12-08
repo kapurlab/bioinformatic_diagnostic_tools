@@ -961,15 +961,15 @@ MTBC0   13228    GCCCCCCGCT  GCCCCCGCT  1056.36  AC=2;DP=39;TYPE=del        GT:D
 <section class="slide" aria-label="Reviewing Step 1 quality before Step 2">
   <p class="eyebrow"><span>Quality control</span><span class="sep">/</span><span class="of">between Step 1 and Step 2</span></p>
   <h2>Review the Step 1 statistics before running Step 2.</h2>
-  <p class="lede">Step 1 <span class="gui" tabindex="0">flags each sample <code>PASS</code> or <code>REVIEW</code><span class="guipop"><span class="shot shot-qc-results" role="img" aria-label="The bdtools Step 1 Results table: each sample flagged PASS or REVIEW with the reason, an Exclude checkbox column, and CSV or XLSX download."></span><span class="guicap">bdtools &middot; vSNP GUI v0.4.80 &middot; Step 1 Results</span></span></span> with the reason. Failing samples are excluded before a comparison runs.</p>
+  <p class="lede">Step 1 <span class="gui" tabindex="0">flags each sample <code>PASS</code> or <code>REVIEW</code><span class="guipop"><span class="shot shot-qc-results" role="img" aria-label="The bdtools Step 1 Results table: each sample flagged PASS or REVIEW with the reason, an Exclude checkbox column, and CSV or XLSX download."></span><span class="guicap">bdtools &middot; vSNP GUI v0.4.80 &middot; Step 1 Results</span></span></span> with the reason. A sample is left out of a comparison only when you tick <b>Exclude</b> for it.</p>
 
   <div class="body">
   <div class="cols cols-58">
     <table>
       <thead><tr><th>Metric</th><th>Healthy</th><th>Review when</th></tr></thead>
       <tbody>
-        <tr><td>Average depth of coverage</td><td class="num good">&ge; 40&times;</td><td class="num bad">&lt; 20&times;</td></tr>
-        <tr><td>Reads mapping to the reference</td><td class="num good">&gt; 90%</td><td class="num bad">&lt; 80%</td></tr>
+        <tr><td>Average depth of coverage</td><td class="num good">&ge; 30&times;</td><td class="num bad">&lt; 30&times; (fail &lt; 10&times;)</td></tr>
+        <tr><td>Reads mapping to the reference</td><td class="num good">&ge; 90%</td><td class="num bad">&lt; 90% (fail &lt; 70%)</td></tr>
         <tr><td>% reference with zero coverage</td><td class="num good">&lt; 5%</td><td class="num bad">&gt; 10%</td></tr>
         <tr><td>R1/R2 % passing Q20</td><td class="num good">&gt; 50%</td><td class="num bad">very low</td></tr>
         <tr><td>Quality SNP count</td><td class="num good">organism-typical</td><td class="num bad">a spike</td></tr>
@@ -977,7 +977,7 @@ MTBC0   13228    GCCCCCCGCT  GCCCCCGCT  1056.36  AC=2;DP=39;TYPE=del        GT:D
     </table>
 
     <div>
-      <p class="note"><b>Low mapping usually means contaminating reads</b> &mdash; host DNA or another organism. Parse the sample down to your target taxon with Kraken from inside Step 1, then re-run it.</p>
+      <p class="note"><b>Low mapping usually means contaminating reads</b> &mdash; host DNA or another organism. Parse the sample down to your target taxon with Kraken, from its row in Step 1 Results (<b>Clean reads&hellip;</b>), then Grab and Run it.</p>
     </div>
   </div>
   <figure class="fig">
@@ -1005,7 +1005,7 @@ MTBC0   13228    GCCCCCCGCT  GCCCCCGCT  1056.36  AC=2;DP=39;TYPE=del        GT:D
       <line class="dline" x1="564" y1="36" x2="596" y2="36" marker-end="url(#ar6)"/>
 
       <rect class="dbox" x="598" y="18" width="150" height="36" rx="3"/>
-      <text class="dtext" x="610" y="41">Import &rarr; Step 1</text>
+      <text class="dtext" x="610" y="41">Grab &rarr; Step 1</text>
       <text class="dlabel" x="598" y="76" style="font-size:10.5px">DRR184968-Mycobacterium-</text>
       <text class="dlabel" x="598" y="88" style="font-size:10.5px">tuberculosis-complex</text>
       <line class="dline" x1="750" y1="36" x2="782" y2="36" marker-end="url(#ar6)"/>
@@ -1014,8 +1014,8 @@ MTBC0   13228    GCCCCCCGCT  GCCCCCGCT  1056.36  AC=2;DP=39;TYPE=del        GT:D
       <text class="dtext" x="796" y="41">Re-run: 1 sample</text>
       <text class="okF" x="784" y="76" style="font-family:'IBM Plex Mono',monospace;font-size:12.5px">QC &middot; 96% mapped</text>
     </svg>
-    <figcaption>Kraken runs from inside Step 1; the parsed sample carries its taxon in the name, and
-    only that cleaned sample is re-aligned.</figcaption>
+    <figcaption>Kraken runs from the sample's row in Step 1 Results; the cleaned sample comes back
+    under Ready to run with its taxon in the name, and only it is re-aligned.</figcaption>
   </figure>
   <span class="guipop guipop-tall" id="pop-krona"><span class="shot shot-krona" role="img"
     aria-label="A Krona chart of one sample&rsquo;s reads: 66 per cent assigned to the Mycobacterium tuberculosis complex, 20 per cent unclassified and 10 per cent other sequences."></span><span class="guicap">Kraken &middot; Krona chart of one sample</span></span>
@@ -1507,8 +1507,8 @@ MTBC0   13228    GCCCCCCGCT  GCCCCCGCT  1056.36  AC=2;DP=39;TYPE=del        GT:D
       <li><span class="k">01</span><span class="v"><span class="gui" tabindex="0">Open the dashboard and launch <b>vSNP3</b><span class="guipop"><span class="shot shot-dashboard" role="img" aria-label="The bdtools dashboard: one card per tool, with the vSNP3 card showing its version and an Open button."></span><span class="guicap">bdtools &middot; dashboard</span></span></span>. Check the paths in <b>Settings</b>.</span></li>
       <li><span class="k">02</span><span class="v"><span class="gui" tabindex="0">Create a project and add inputs<span class="guipop guipop-down"><span class="shot shot-projects-inputs" role="img" aria-label="The bdtools Projects and Inputs panel: a project with its FASTQ, Step 1 and VCF database counts, a local FASTQ browser, an SRA accession box, a ready-to-run list and a quarantine area."></span><span class="guicap">bdtools &middot; vSNP GUI v0.4.80 &middot; Projects &amp; Inputs</span></span></span> &mdash; server files, drag-and-drop, or SRA accessions.</span></li>
       <li><span class="k">03</span><span class="v"><span class="gui" tabindex="0"><b>Step 1</b>: choose the reference, then <b>Run</b><span class="guipop"><span class="shot shot-step1-panel" role="img" aria-label="The bdtools vSNP3 Step 1 panel: the project's reference, run options, and the Grab ready-to-run samples and Run buttons."></span><span class="guicap">bdtools &middot; vSNP GUI v0.4.80 &middot; Step 1</span></span></span>. This is the longest stage.</span></li>
-      <li><span class="k">04</span><span class="v"><span class="gui" tabindex="0"><b>Review Step 1 Results</b><span class="guipop"><span class="shot shot-qc-results" role="img" aria-label="The bdtools Step 1 Results table: each sample flagged PASS or REVIEW with the reason, and an Exclude checkbox column."></span><span class="guicap">bdtools &middot; vSNP GUI v0.4.80 &middot; Step 1 Results</span></span></span>. Exclude anything flagged <code>REVIEW</code>.</span></li>
-      <li><span class="k">05</span><span class="v"><span class="gui" tabindex="0"><b>Step 2</b>: tick what to compare, then <b>Run</b><span class="guipop"><span class="shot shot-step2-results" role="img" aria-label="The bdtools Step 2 Results panel: a comparison with 173 groups, one card per group, and for the expanded group its FASTA, labelled Nexus and Newick tree, two cascade tables and a sorted table."></span><span class="guicap">bdtools &middot; vSNP GUI v0.4.80 &middot; Step 2 Results</span></span></span>. Read the table and tree together.</span></li>
+      <li><span class="k">04</span><span class="v"><span class="gui" tabindex="0"><b>Review Step 1 Results</b><span class="guipop"><span class="shot shot-qc-results" role="img" aria-label="The bdtools Step 1 Results table: each sample flagged PASS or REVIEW with the reason, and an Exclude checkbox column."></span><span class="guicap">bdtools &middot; vSNP GUI v0.4.80 &middot; Step 1 Results</span></span></span>. Check anything flagged <code>REVIEW</code>; tick Exclude only if its numbers are bad.</span></li>
+      <li><span class="k">05</span><span class="v"><span class="gui" tabindex="0"><b>Step 2</b>: tick what to compare, <b>Build comparison set</b>, then <b>Run</b><span class="guipop"><span class="shot shot-step2-results" role="img" aria-label="The bdtools Step 2 Results panel: a comparison with 173 groups, one card per group, and for the expanded group its FASTA, labelled Nexus and Newick tree, two cascade tables and a sorted table."></span><span class="guicap">bdtools &middot; vSNP GUI v0.4.80 &middot; Step 2 Results</span></span></span>. Read the table and tree together.</span></li>
     </ol>
 
   <p class="note" style="margin-top:calc(1.4 * var(--u))"><b>Practice data.</b> <code>docs/TRAINING.md</code> Module&nbsp;4 runs the whole workflow on nine public TB accessions; Module&nbsp;5 scales it to a labelled MTBC panel. <code>docs/TRAINING.html</code> is the same guide as one standalone file you can email or hand out.</p>

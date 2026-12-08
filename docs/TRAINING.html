@@ -377,6 +377,13 @@ run finishes. Click a sample to load its results.</li>
 <p><strong>① Create a project → ② paste accessions into SRA Download → ③ check the
 samples → ④ Run selected → ⑤ read the Results.</strong></p>
 </blockquote>
+<blockquote>
+<p><strong>vSNP3 is laid out a little differently</strong> (Modules 4, 5 and 9). Its Inputs pane
+has four tabs, and reads come in on the <strong>SRA</strong> tab. You do not tick samples:
+in <strong>Step 1</strong>, click <strong>Grab ready-to-run samples</strong>, then <strong>Run</strong>, and every
+sample not yet Complete is aligned. Step 2 has its own <strong>Build comparison
+set</strong> and <strong>Run</strong>. Its log pane is called <strong>Live Logs</strong>.</p>
+</blockquote>
 <h3 id="a4-a-note-on-the-data-in-this-guide">A.4 A note on the data in this guide</h3>
 <p>Every accession below is a <strong>public</strong> record from NCBI's Sequence Read Archive
 (SRA) or GenBank. The tools download them for you — you never handle files by
@@ -956,114 +963,178 @@ SRR10251185	M. tuberculosis complex
 SRR10251193	M. tuberculosis complex
 </code></pre>
 <p><em>A small TB / M. bovis complex set — enough to learn Step 1 → QC → Step 2.</em></p>
+<p><em>SRR6797355 is a paired run that also carries a few reads without a mate. Both
+archives serve those as a third, tiny file; vSNP3 leaves it out (Step 1 aligns
+the pair), so the nine accessions give nine samples.</em></p>
 <h3 id="step-1--align-and-call-variants">Step 1 — align and call variants</h3>
 <ol>
 <li><strong>First-time only:</strong> set up the reference databases (Part A.2):<pre><code class="language-bash">bin/bdtools setup-databases vsnp-refs vsnp-deps
 </code></pre>
 </li>
-<li><strong>Launch</strong> <strong>vSNP3</strong>. Click <strong>Preflight</strong> in Settings — it must go green before
-the Run buttons enable.</li>
-<li>Create a project — e.g. <code>TB_intro</code>.</li>
-<li>In <strong>Inputs → SRA Download</strong>, paste the nine accessions above and click
-<strong>Download</strong>.</li>
-<li>In the <strong>Step 1</strong> section, click <strong>Setup</strong> (this organizes the downloaded reads
-into one folder per sample).</li>
-<li><strong>Choose a reference</strong> if one isn't already selected. The two built-in TB
-references are <strong><code>Mycobacterium_H37</code></strong> (<em>M. tuberculosis</em>) and
-<strong><code>Mycobacterium_AF2122</code></strong> (<em>M. bovis</em>).</li>
-<li>Click <strong>▶ Run</strong>. Step 1 processes a few samples in parallel; use <strong>Stop</strong> to
-halt if needed. This is the slow part — reads are being aligned.</li>
+<li><strong>Launch</strong> <strong>vSNP3</strong>. If a yellow <strong>Setup required</strong> banner shows at the top,
+fill in the <strong>vSNP3 path</strong> and <strong>Projects root</strong> under <strong>Settings</strong> and click
+<strong>Save &amp; Refresh</strong>. With no banner there is nothing to do: the setup check
+runs by itself.</li>
+<li>In <strong>Projects</strong>, type the name <code>TB_intro</code>. In the list beside it
+(<strong>-- reference (optional) --</strong>), choose <strong><code>Mycobacterium_H37</code></strong>
+(<em>M. tuberculosis</em>); the other built-in TB reference is
+<strong><code>Mycobacterium_AF2122</code></strong> (<em>M. bovis</em>). Click <strong>Create</strong>, then click the new
+project to open it. The reference stays with the project: to use another one,
+make a new project.
+<em>Skipped the list?</em> Then choose the reference in <strong>Step 1</strong>, under
+<strong>Reference</strong>. The <strong>Reference Editor</strong> further up the page has a reference
+list too, but that one only picks which reference's spreadsheets to edit: it
+does not set the reference a run uses.</li>
+<li>In <strong>Inputs</strong>, click the <strong>SRA</strong> tab. Paste the nine accessions above into the
+box and click <strong>Download</strong>. Under the button, vSNP3 shows how many are
+finished, which are downloading, and how much of each has arrived. When it
+says <strong>Download complete: 9 of 9 downloaded</strong>, the samples are listed under
+<strong>Ready to run</strong> (9).</li>
+<li>In <strong>Step 1</strong>, click <strong>Grab ready-to-run samples</strong>. Each sample appears in
+the <strong>Samples</strong> list as <em>Not started</em>.</li>
+<li>Click <strong>Run</strong>. Step 1 processes a few samples in parallel; use <strong>Stop</strong> to
+halt if needed. This is the slow part — reads are being aligned. If <strong>Run</strong> is
+grey, the project has no reference yet: a note under the button says where to
+choose it (step 3).</li>
 </ol>
+<blockquote>
+<p>⏳ <strong>A download that seems stuck.</strong> Each accession has its own line while it
+downloads. A line that says <strong>nothing new for N min</strong> means the archive has
+stopped sending; vSNP3 restarts that transfer from where it stopped. If it
+stays quiet, press <strong>Stop</strong> and then <strong>Download</strong> again later: finished files
+are kept, and the rest carry on. If a yellow note says the computer
+<strong>downloads from the European archive (ENA), the slow route</strong>, ask whoever
+looks after bdtools there to run the command it shows, which turns on NCBI's
+faster route.</p>
+</blockquote>
 <h3 id="review-quality-before-you-go-on">Review quality before you go on</h3>
-<p>Open <strong>QC Summary / Step 1 Results</strong>. This is a mandatory checkpoint. Key columns:</p>
+<p>Look at <strong>Step 1 Results</strong>, to the right of Step 1. It fills in as samples
+finish. This is a mandatory checkpoint. The <strong>QC</strong> column flags each sample
+<strong>PASS</strong>, <strong>REVIEW</strong> or <strong>FAIL</strong> on two numbers (the rules are under <strong>QC
+criteria</strong>):</p>
 <div class="tablewrap"><table>
 <thead>
 <tr>
 <th>Metric</th>
-<th>Healthy</th>
-<th>Worry when…</th>
+<th>PASS</th>
+<th>REVIEW</th>
+<th>FAIL</th>
 <th>Why it matters</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><strong>Avg Depth of Coverage</strong></td>
-<td>≥ 40×</td>
-<td>&lt; 20×</td>
+<td><strong>Avg Depth</strong></td>
+<td>30× or more</td>
+<td>10–30×</td>
+<td>under 10×</td>
 <td>Low depth = unreliable SNP calls.</td>
 </tr>
 <tr>
-<td><strong>% Reference with Zero Coverage</strong></td>
-<td>&lt; 5%</td>
-<td>&gt; 10%</td>
+<td><strong>Mapping %</strong></td>
+<td>90% or more</td>
+<td>70–90%</td>
+<td>under 70%</td>
+<td>Low mapping = contamination or the wrong reference.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Also look at these. They do not change the flag:</p>
+<div class="tablewrap"><table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Healthy</th>
+<th>Why it matters</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Zero Cov %</strong></td>
+<td>under 5%</td>
 <td>High = wrong reference or poor library.</td>
 </tr>
 <tr>
-<td><strong>R1/R2 % passing Q20</strong></td>
-<td>&gt; 50%</td>
-<td>very low</td>
-<td>Poor-quality sequencing run.</td>
+<td><strong>R1 Q20 / R2 Q20</strong></td>
+<td>over 50%</td>
+<td>Low = a poor-quality sequencing run.</td>
 </tr>
 <tr>
 <td><strong>Quality SNPs</strong></td>
-<td>organism-typical</td>
-<td>unusually high</td>
+<td>typical for the organism</td>
 <td>A spike often means the <em>wrong reference</em> or contamination.</td>
 </tr>
 </tbody>
 </table></div>
-<p>Tick the <strong>Exclude</strong> box for any sample that fails, then click <strong>Save
-Exclusions</strong> — Step 2 will automatically leave those samples out.</p>
+<p>Tick <strong>Exclude</strong> (the first column) for any sample that fails. The tick saves
+by itself, and Step 2 leaves those samples out. The Exclude box does not select
+a sample for anything else.</p>
 <h3 id="low-mapping-decontaminate-with-kraken-then-re-run-step-1">Low mapping? Decontaminate with Kraken, then re-run Step 1</h3>
-<p>In this dataset <strong><code>SRR1173725</code></strong> and <strong><code>SRR998630</code></strong> map poorly to the reference.
-Low mapping usually means <strong>contaminated reads</strong> — host DNA or other bacteria
-mixed in with the target. Rather than discard the samples, clean them and try
-again. This is <a href="#module-3--kraken-id-parse-what-is-actually-in-this-sample">Module 3</a>'s
-parse step, launched from inside vSNP so you never leave Step 1 — run it there
-first if you want to <em>see</em> what the contamination is before removing it:</p>
+<p>In this dataset <strong><code>SRR1173725</code></strong> and <strong><code>SRR998630</code></strong> map poorly to the reference
+(their QC flag is <strong>REVIEW</strong> or <strong>FAIL</strong>). Low mapping usually means
+<strong>contaminated reads</strong> — host DNA or other bacteria mixed in with the target.
+Rather than discard the samples, clean them and try again. This is
+<a href="#module-3--kraken-id-parse-what-is-actually-in-this-sample">Module 3</a>'s parse
+step, launched from inside vSNP so you never leave Step 1 — run it there first
+if you want to <em>see</em> what the contamination is before removing it. It needs
+Kraken ID-Parse and its Kraken2 database (Part A.2); without one the window
+says no database is configured.</p>
 <ol>
-<li>From the Step 1 Results row for a low-mapping sample, run <strong>Kraken</strong> on it.
-Choose <strong>Parse reads only (skip BLAST)</strong> and select the target taxon
-<strong>Mycobacterium tuberculosis complex</strong> — this keeps only the reads that
-classify to the complex and drops the contaminating ones.</li>
-<li>When the parse finishes, <strong>Import → Step 1</strong> the parsed reads so they appear
-as a sample in this project's download set.</li>
-<li>With the parsed samples added, click <strong>Setup</strong>, then <strong>▶ Run</strong>. Only the
-newly-added (parsed) samples are aligned — samples already marked <strong>Complete</strong>
-are skipped, so this is quick. (Use <strong>Force re-run</strong> only if you deliberately
+<li>In <strong>Step 1 Results</strong>, find the sample's row. A sample flagged REVIEW or FAIL
+has a <strong>Clean reads…</strong> button beside its name. Click it. (For any other
+sample: click <strong>Files</strong> in its row, then <strong>🧬 Kraken ID</strong>.)</li>
+<li>The <strong>Run Kraken ID Parse</strong> window opens with <strong>Parse reads only (skip
+BLAST)</strong> chosen. Set <strong>Target name</strong> to <strong>Mycobacterium tuberculosis
+complex</strong> — this keeps only the reads that classify to the complex and drops
+the contaminating ones. Click <strong>▶ Run</strong> and wait for <strong>✓ Finished</strong>. You can
+close the window while it runs.</li>
+<li>There is nothing to import. The cleaned reads are added to the project as a
+new sample, listed under <strong>Ready to run</strong> with a name like
+<code>SRR1173725-Mycobacterium-tuberculosis-complex</code>.</li>
+<li>In <strong>Step 1</strong>, click <strong>Grab ready-to-run samples</strong>, then <strong>Run</strong>. Only the
+new (cleaned) samples are aligned — samples already marked <strong>Complete</strong> are
+skipped, so this is quick. (Tick <strong>Force re-run</strong> only if you deliberately
 want to re-align everything.)</li>
-<li>Re-check the QC for the parsed samples — mapping should now be much higher.</li>
+<li>Re-check the QC for the cleaned samples — mapping should now be much higher.
+Tick <strong>Exclude</strong> for the original, uncleaned sample so Step 2 compares the
+clean one.</li>
 </ol>
 <h3 id="step-2--build-the-snp-table-and-tree">Step 2 — build the SNP table and tree</h3>
 <ol>
-<li>Go to the <strong>Step 2</strong> section and choose <strong>Use Step 1 only</strong> (compare the samples
-you just processed).</li>
-<li>Click <strong>Setup</strong>. vSNP3 links your Step 1 VCFs and confirms they all used the
-<strong>same reference</strong> (it refuses to mix references — that's correct behavior).</li>
-<li>Click <strong>▶ Run</strong>.</li>
-<li>When done, expand the timestamped run under <strong>Results</strong>.</li>
+<li>Go to <strong>Step 2</strong>. On the <strong>Build the comparison set</strong> tab, leave box 1 (this
+project's own samples) ticked.</li>
+<li>Click <strong>Build comparison set</strong>. vSNP3 copies in your Step 1 VCFs and checks
+that they all used the <strong>same reference</strong> (it refuses to mix references —
+that's correct behavior).</li>
+<li>Click <strong>Run</strong>.</li>
+<li>When it finishes, <strong>Step 2 Results</strong> shows the newest comparison (pick older
+ones from the <strong>Comparison:</strong> list). Click <strong>▶</strong> next to a group to see its
+files.</li>
 </ol>
 <h3 id="how-to-read-the-output-2">How to read the output</h3>
 <ul>
-<li><strong><code>…_sort_table.xlsx</code> (the cascading SNP table)</strong> — the go-to SNP table. Rows
-are SNP positions, columns are samples, and each cell shows the base that
-sample carries. It's called <em>cascading</em> because the positions and samples are
-ordered so shared SNPs line up into a staircase — samples that carry the same
-block of SNPs sit together, making related groups easy to read off at a glance.
-Samples that share the same pattern of SNPs are closely related. This is the
-table you'd put in a report.</li>
+<li><strong><code>&lt;group&gt;_cascade1_table-&lt;date&gt;.xlsx</code> (the cascading SNP table)</strong> — the
+go-to SNP table. Each row is a sample, each column a SNP position, and each
+cell shows the base that sample carries. It's called <em>cascading</em> because the
+positions and samples are ordered so shared SNPs line up into a staircase —
+samples that carry the same block of SNPs sit together, making related groups
+easy to read off at a glance. Samples that share the same pattern of SNPs are
+closely related. This is the table you'd put in a report.
+<code>&lt;group&gt;_sorted_table-&lt;date&gt;.xlsx</code> is the same table in the order of the tree.</li>
 </ul>
 <blockquote>
-<p>🖱 <strong>Try it.</strong> Open the cascading table and find the <strong><code>La3_orygis</code></strong> group,
-then click one of its SNP cells — the viewer shows the read <strong>alignment at that
-position</strong>, so you can confirm the call directly in the reads.</p>
+<p>🖱 <strong>Try it.</strong> Open the cascading table of the <strong><code>H37Rv-orygis</code></strong> group (the
+<em>M. orygis</em> group under <code>Mycobacterium_H37</code>), then click one of its SNP cells —
+the viewer shows the read <strong>alignment at that position</strong>, so you can confirm
+the call directly in the reads.</p>
 </blockquote>
 <ul>
-<li><strong><code>…_tree.tre</code> (phylogenetic tree)</strong> — open it in a tree viewer (FigTree, or
-the built-in viewer). <strong>Branch length ≈ number of SNPs.</strong> Isolates on a tight
-cluster (a handful of SNPs apart) are plausibly linked; isolates far apart are
-not.</li>
-<li><strong><code>step2_summary.html</code></strong> — an interactive summary tying it together.</li>
+<li><strong><code>&lt;group&gt;_&lt;date&gt;.tre</code> (phylogenetic tree)</strong> — click <strong>View tree</strong> to open it
+in the built-in viewer (or open the file in FigTree). <strong>Branch length ≈ number
+of SNPs.</strong> Isolates on a tight cluster (a handful of SNPs apart) are plausibly
+linked; isolates far apart are not.</li>
+<li><strong><code>vSNP_step2_summary-&lt;date&gt;.html</code></strong> — an interactive summary tying it
+together, in the comparison's folder.</li>
 <li><strong>IUPAC codes in the table</strong> — a pure base (<code>A/C/G/T</code>) is a clean call. A letter
 like <strong><code>R</code>, <code>Y</code>, <code>M</code>, <code>K</code>, <code>S</code>, <code>W</code></strong> means a <em>mixed</em> position (two bases at
 once) — a red flag for contamination or co-infection. A <strong><code>-</code></strong> means no
@@ -1154,25 +1225,26 @@ Step 2 — no re-alignment needed. That's the payoff of the two-step design.</p>
 <h3 id="steps-2">Steps</h3>
 <p>Identical to Module 4:</p>
 <ol>
-<li>New project — e.g. <code>MTBC_phylogeny</code>.</li>
-<li><strong>SRA Download</strong> → paste your chosen accessions → <strong>Download</strong>.</li>
-<li><strong>Step 1</strong>: <strong>Setup</strong> → <strong>choose a single common reference</strong> (e.g.
-<strong><code>Mycobacterium_H37</code></strong>) so the whole panel aligns to the same coordinates and
-Step 2 can compare them all in one tree → <strong>Run</strong>.</li>
-<li><strong>QC Summary</strong>: review, exclude any failures, <strong>Save Exclusions</strong>.</li>
-<li><strong>Step 2</strong>: <strong>Use Step 1 only</strong> → <strong>Setup</strong> → <strong>Run</strong>.</li>
+<li>New project — e.g. <code>MTBC_phylogeny</code>. In the list beside the name, choose
+<strong>one common reference</strong> (e.g. <strong><code>Mycobacterium_H37</code></strong>) so the whole panel
+aligns to the same coordinates and Step 2 can compare them all in one tree.</li>
+<li><strong>Inputs → SRA</strong> tab → paste your chosen accessions → <strong>Download</strong>.</li>
+<li><strong>Step 1</strong>: <strong>Grab ready-to-run samples</strong> → <strong>Run</strong>.</li>
+<li><strong>Step 1 Results</strong>: review, and tick <strong>Exclude</strong> for any failures (it saves
+by itself).</li>
+<li><strong>Step 2</strong>: <strong>Build comparison set</strong> → <strong>Run</strong>.</li>
 </ol>
 <blockquote>
-<p>🏷 <strong>Label the tree with a metadata file.</strong> The tree tips default to the
-accession. To show readable names (lineage/species), take the <strong>sample list</strong>
-for your panel and build a small <strong>metadata Excel</strong> with two columns —
-<code>Original name</code> (the VCF file-stem) and <code>Display label</code> (e.g. <code>L2_Beijing</code>,
-<code>M_orygis_ERR015582</code>). Add it in the <strong>Sample Metadata</strong> pane; Step 2 renames
-the tips to your labels. (This is also how you'd re-label an outbreak set for a
-report.)</p>
+<p>🏷 <strong>Label the tree with your own names.</strong> The tree tips default to the
+accession. To show readable names (lineage/species), give each sample a label
+<strong>before Step 2</strong>: in the <strong>Reference Editor</strong>, find <strong>Sample Metadata</strong>,
+click <strong>Bulk paste (tab-delimited)</strong>, and paste two columns — the sample name
+(the VCF file-stem, e.g. <code>ERR015582</code>) and its label (e.g. <code>L2_Beijing</code>,
+<code>M_orygis_ERR015582</code>). Step 2 renames the tips to your labels. (This is also
+how you'd re-label an outbreak set for a report.)</p>
 </blockquote>
 <h3 id="how-to-read-the-output-3">How to read the output</h3>
-<p>Open the <strong>tree</strong> (<code>…_tree.tre</code>). Because you know each sample's true lineage from
+<p>Open the <strong>tree</strong> (the group's <code>&lt;group&gt;_&lt;date&gt;.tre</code>; click <strong>View tree</strong>). Because you know each sample's true lineage from
 the labels above, this is a self-checking exercise:</p>
 <ul>
 <li>Samples of the <strong>same lineage should form clusters</strong> (clades) together.</li>
@@ -1463,12 +1535,12 @@ HM625673	GenBank genome, serotype O (O/K/48/2005, Kenya)	Sequences tab
 <li><strong>Launch</strong> <strong>vSNP3</strong>. In <strong>Projects</strong>, type a name (e.g. <code>FMDV_training</code>).
 In the reference list beside it choose <strong>FMDV mode (reference chosen per
 sample)</strong>, then click <strong>Create</strong>. Click the new project to select it.</li>
-<li>Look at <strong>Inputs</strong>. In an FMDV project it has four tabs: <strong>MinKNOW run</strong>,
+<li>Look at <strong>Inputs</strong>. It has four tabs: <strong>MinKNOW run</strong>,
 <strong>FASTQ files</strong>, <strong>Sequences</strong>, <strong>SRA</strong>. Whatever tab the data comes in by,
 it lands on the right under <strong>Ready to run</strong>.</li>
 <li>Click the <strong>SRA</strong> tab. Paste the two <code>SRR</code> accessions, one per line, and
-click <strong>Download</strong>. Wait for <strong>2 downloaded</strong> (under a minute on a good
-connection).</li>
+click <strong>Download</strong>. Wait for <strong>Download complete: 2 of 2 downloaded</strong> (under
+a minute on a good connection).</li>
 <li>Click the <strong>Sequences</strong> tab. Type the two GenBank accessions, one per line,
 and click <strong>Import</strong>. In a few seconds it says <strong>Imported.</strong> and both
 genomes are under <strong>Ready to run</strong>. (<strong>Review first</strong> shows what was found
@@ -1482,8 +1554,9 @@ mistakes its numbers for a sequenced sample's.</li>
 </ul>
 </li>
 <li><strong>Ready to run</strong> now lists four samples. Click <strong>Grab into Step 1</strong>.</li>
-<li>In <strong>Step 1</strong>, the reference block reads <strong>FMDV mode: choose the lineage
-reference per sample</strong>. Leave the three scope lists on <strong>Auto</strong>. You do not
+<li>In <strong>Step 1</strong>, under <strong>Reference</strong>, the box <strong>FMDV mode, foot-and-mouth
+disease virus only: choose the lineage reference per sample</strong> is ticked.
+Leave the three scope lists on <strong>Auto</strong>. You do not
 need to tick <strong>Nanopore (ONT) reads</strong>: long reads are detected per sample.
 Click <strong>Run</strong>. Four samples take about a minute.</li>
 <li>In <strong>Step 1 Results</strong>, click <strong>Refresh</strong>.</li>
@@ -1561,25 +1634,30 @@ run.</li>
 <li><strong>QC</strong> uses lines set for an 8 kb amplicon genome: genome covered, depth,
 mapping rate. The two imported genomes read <strong>N/A</strong>, because depth and
 coverage would only describe the simulation.</li>
-<li><strong>Files</strong> on a row holds the stats workbook, the alignment for <strong>IGV</strong>, and
-the one-page <strong>FMDV report</strong> (HTML and PDF) for that sample.</li>
+<li><strong>Files</strong> on a row holds <strong>Stats</strong> (the stats workbook), <strong>IGV</strong> (the
+alignment), and the one-page <strong>FMDV report</strong> for that sample (<strong>PDF</strong> beside it
+is the same page for printing).</li>
 </ul>
 <h3 id="step-2--vp1-first">Step 2 — VP1 first</h3>
 <p>In an FMDV project the <strong>Step 2</strong> panel opens on a <strong>VP1</strong> tab, because
 serotype, topotype and lineage are all defined on VP1.</p>
 <ol>
-<li>The <strong>VP1 typing</strong> table repeats the calls: <strong>4 of 4 typed</strong>.</li>
-<li>Under <strong>VP1 tree</strong>, choose <strong>SAT1 (2 samples)</strong> and click <strong>Build VP1
-tree</strong>. It aligns the samples' VP1 with the library's lineage panel and a
-backbone of GenBank records, and builds a tree with 100 bootstraps: about
-three minutes. Then do the same for <strong>O (2 samples)</strong>; the O tree is larger
-(about 200 sequences) and takes longer, up to fifteen minutes on a laptop.</li>
+<li>Box 1, <strong>What each sample is</strong>, repeats the calls: <strong>4 of 4 identified</strong>.</li>
+<li>In box 2, <strong>Where they sit among known strains</strong>, set <strong>Serotype</strong> to
+<strong>SAT1 (2 samples)</strong>, leave <strong>Tree</strong> on <strong>Fast (GTRCAT)</strong>, and click <strong>Build
+VP1 tree</strong>. It aligns the samples' VP1 with the library's lineage panel and a
+backbone of GenBank records, and builds a tree with 50 bootstraps: a few
+minutes. Then do the same for <strong>O (2 samples)</strong>; the O tree is larger (about
+200 sequences) and takes longer. <strong>Thorough (GTRGAMMA)</strong> with 100 bootstraps
+is there when you want it, and takes several times longer.</li>
 <li><strong>Step 2 Results</strong> shows one tree run at a time, with five views:
 <ul>
-<li><strong>Typing</strong> — the call table, with report buttons per sample.</li>
-<li><strong>Tree</strong> — the <em>neighbourhood tree</em>: your samples, their nearest records
-and one record per other lineage, so every label can be read. The full
-tree is one button away.</li>
+<li><strong>Typing</strong> (what each sample is) — the call table, with report buttons
+per sample.</li>
+<li><strong>Tree</strong> (where each sample sits) — start with <strong>Samples with their
+relatives</strong>: your samples, their nearest records and one record per other
+lineage, so every label can be read. <strong>Every sequence</strong> is the full tree,
+and <strong>One sample on its own…</strong> is the figure a sample's report prints.</li>
 <li><strong>Neighbours</strong> — for each sample, the records within 3% of its nearest,
 with country, year and host.</li>
 <li><strong>Sites</strong> — the VP1 positions that vary among the samples and their
@@ -1607,9 +1685,21 @@ vsnp_gui repository, &quot;Step 2 context&quot;), and they then appear as tick b
 under <strong>Reference databases</strong>. With the SAT1 databases ticked, this run places
 SRR34371563 <strong>0 SNPs</strong> from MT602086.1 and 6 from the reference, with the next
 genome more than 380 SNPs away: the same virus, to within sequencing error.</p>
+<p><strong>Defining SNPs, filter positions and the remove list work as in any vSNP3
+project.</strong> Each lineage is an ordinary vSNP3 reference with its own
+<code>_define_filter.xlsx</code> and <code>_remove_from_analysis.xlsx</code>. Once a lineage is
+chosen in <strong>Compare on reference</strong>, the panel lists what vSNP3 will read for
+it (the defining-SNP groups, the filtered positions, the samples on the remove
+list) with a button, <strong>Edit these in the Reference Editor</strong>. The Reference
+Editor opens on that lineage, names every lineage this project's samples are
+on, and <strong>Add group</strong>, <strong>Filter positions</strong> and <strong>Remove from analysis</strong> work
+exactly as they do for a TB or <em>Brucella</em> reference. There is nothing to set
+up: the FMDV library's lineage references are always available (vsnp_gui
+v0.4.167 or later).</p>
 <h3 id="the-run-report">The run report</h3>
-<p>At the top of <strong>Step 1 Results</strong> and of the VP1 view, <strong>FMDV run report</strong>
-(HTML or PDF) is the page for the outbreak team: one paragraph saying which
+<p>At the top of <strong>Step 1 Results</strong> (<strong>FMDV run report: HTML / PDF</strong>) and of the
+VP1 view (<strong>Report for the whole run: Open / Download PDF</strong>) is the page for the
+outbreak team: one paragraph saying which
 serotypes and lineages are present, one table of calls with the notes that
 change how a call is read, and the trees. The sample reports hold the detail.</p>
 <blockquote>
@@ -1678,7 +1768,9 @@ outbreak asks the questions in.</p>
 </tbody>
 </table></div>
 <p><strong>The one pattern to remember:</strong> <em>create a project → paste accessions → check
-samples → Run → read the Results.</em> Every tool in the suite follows it.</p>
+samples → Run → read the Results.</em> Every tool in the suite follows it. (In
+vSNP3, &quot;check samples&quot; is <strong>Grab ready-to-run samples</strong>: every sample not yet
+Complete runs.)</p>
 <h3 id="where-to-go-next">Where to go next</h3>
 <ul>
 <li><strong>Something won't run?</strong> <code>bin/bdtools doctor</code> explains every gap and its fix.</li>

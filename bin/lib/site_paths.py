@@ -37,7 +37,8 @@ from pathlib import Path
 
 # Env vars the umbrella exports into every tool. Tools read THESE, never a path.
 ENV_SHARED_PROJECTS_ROOT = "BDTOOLS_SHARED_PROJECTS_ROOT"
-ENV_DB_ROOT = "BDTOOLS_DB_ROOT"
+ENV_DB_ROOT = "BDTOOLS_DB_ROOT"      # where a download is WRITTEN
+ENV_DB_ROOTS = "BDTOOLS_DB_ROOTS"    # every root a database is LOOKED FOR in
 ENV_TOOLS_ROOT = "BDTOOLS_TOOLS_ROOT"
 ENV_SITE_ROOT = "BDTOOLS_SITE_ROOT"
 ENV_HOME = "BDTOOLS_HOME"
@@ -207,6 +208,90 @@ def db_root(repo_dir=None) -> Path:
     return Path.home() / "databases"
 
 
+def db_roots(repo_dir=None):
+    """Every root a database may be read from, nearest first.
+
+    db_root() answers "where does a download go" and has to be one place. That
+    is the wrong question for reading: a site keeps the shared copies, a user may
+    hold one of their own, and until now whichever answered db_root() was the
+    only one anybody could see. A user who had ever run `setup-databases` was
+    pinned to their own root and never saw the site's again, which is the same
+    trap the reference list avoided by keeping a site list and a personal one and
+    reading both.
+
+    So: the recorded/personal root first, then the site's, with duplicates
+    dropped and order kept. Nearest first is deliberate -- a user who built a
+    database of their own meant to use it -- but "first" is not "whatever is
+    there": see usable_db(), which skips a copy that is not fit to run on. That
+    distinction is the whole point. A half-built database in a home folder
+    shadowing a good shared one would fail exactly the way the wrong database at
+    NCAH did (2026-12-10), and be harder to see, because two copies would exist
+    and nothing would say which one answered."""
+    out, seen = [], set()
+
+    def add(path):
+        if not path:
+            return
+        key = os.path.normpath(os.path.abspath(str(path)))
+        if key not in seen:
+            seen.add(key)
+            out.append(Path(path))
+
+    env = os.environ.get(ENV_DB_ROOTS, "").strip()
+    if env:
+        for part in env.split(os.pathsep):
+            add(part.strip())
+        return out
+
+    add(os.environ.get(ENV_DB_ROOT, "").strip())
+    try:
+        recorded = (bdtools_home() / _DB_ROOT_FILE).read_text(encoding="utf-8").strip()
+        add(recorded)
+    except OSError:
+        pass
+    cfg = site_config(repo_dir)
+    for key in ("DB_ROOT", "DATABASES_ROOT"):
+        add((cfg.get(key) or "").strip())
+    site = (cfg.get("SITE_ROOT") or "").strip()
+    if site:
+        add(Path(site) / "databases")
+    add(Path.home() / "databases")
+    return out
+
+
+def find_db(rel, repo_dir=None, usable=None):
+    """(path, root) for the first root holding `rel`, or (None, None).
+
+    `usable` is given the candidate path and says whether it is fit to run on --
+    kraken2's hash.k2d being the size the build carries, say. A candidate it
+    rejects is passed over rather than returned, so a database that cannot do
+    its job never hides one that can. Without it, present is taken as usable."""
+    for root in db_roots(repo_dir):
+        cand = Path(root) / rel
+        if not cand.exists():
+            continue
+        if usable is not None and not usable(cand):
+            continue
+        return cand, Path(root)
+    return None, None
+
+
+def which_db_root(path, repo_dir=None):
+    """"yours" / "site" / "" for a resolved database path, for the line that
+    reports it. Two copies in play and no word on which answered is how a stale
+    one goes unnoticed."""
+    if not path:
+        return ""
+    path = os.path.normpath(os.path.abspath(str(path)))
+    home = os.path.normpath(os.path.abspath(str(Path.home())))
+    site = site_root(repo_dir)
+    if site and path.startswith(os.path.normpath(os.path.abspath(str(site))) + os.sep):
+        return "site"
+    if path.startswith(home + os.sep):
+        return "yours"
+    return ""
+
+
 def site_root(repo_dir=None):
     """The deployment's top-level shared root, or None if this isn't a site install.
 
@@ -267,6 +352,9 @@ def as_env(repo_dir=None) -> dict:
     an unset variable means "not configured", which the tool handles."""
     env = {ENV_TOOLS_ROOT: str(tools_root(repo_dir)),
            ENV_DB_ROOT: str(db_root(repo_dir)),
+           # Both: one place to write, every place to look. A tool that only
+           # knows the first keeps working unchanged.
+           ENV_DB_ROOTS: os.pathsep.join(str(r) for r in db_roots(repo_dir)),
            ENV_HOME: str(bdtools_home())}
     shared = shared_projects_root(repo_dir)
     if shared is not None:
@@ -288,6 +376,7 @@ if __name__ == "__main__":
         "site_root": str(site) if site else None,
         "tools_root": str(tools_root(repo)),
         "db_root": str(db_root(repo)),
+        "db_roots": [str(r) for r in db_roots(repo)],
         "shared_projects_root": str(shared) if shared else None,
         "site_config": site_config(repo),
     }, indent=2))

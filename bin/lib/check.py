@@ -2143,8 +2143,40 @@ def _quarantined_config_paths(tool):
         return "", []
 
 
+def _db_usable(db):
+    """A test for "fit to run on", from what the requirement already declares:
+    every marker present, and each one that carries a floor clearing it. Used to
+    choose between copies in different roots, where present-but-wrong is the
+    whole danger -- a database that cannot do its job must not hide one that
+    can, which is how the NCAH viral-database-in-the-standard-slot would have
+    gone on reading as an empty sample with a good copy sitting elsewhere."""
+    markers = db.get("markers") or ([db["marker"]] if db.get("marker") else [])
+    floors = db.get("min_bytes") or {}
+
+    def usable(path):
+        for m in markers:
+            f = path / m
+            if not f.exists():
+                return False
+            need = floors.get(m)
+            try:
+                if need and f.stat().st_size < need:
+                    return False
+            except OSError:
+                return False
+        return bool(markers)
+
+    return usable
+
+
 def _default_path(db):
     """Where this database lives when its config key was never written, or "".
+
+    Every root, not one. db_root() names the single place a download is written;
+    a database may be read from the user's root or the site's, and until now
+    whichever won that one answer was the only copy anybody could see. The first
+    USABLE copy answers (see _db_usable) -- order alone would let a half-built
+    copy nearby hide a good shared one.
 
     An empty answer is a real answer: it means nothing on this machine declares
     a home for it, so doctor reports the key as unset instead of naming a
@@ -2152,6 +2184,15 @@ def _default_path(db):
     under = db.get("default_under")
     if under:
         root, rel = under
+        if root == "db_root":
+            try:
+                import site_paths  # sibling module, stdlib-only
+                repo = str(Path(__file__).resolve().parents[2])
+                found, _which = site_paths.find_db(rel, repo, usable=_db_usable(db))
+                if found:
+                    return str(found)
+            except Exception:
+                pass
         base = _resolve_root(root)
         return os.path.join(base, rel) if base else ""
     return _expand(db["default"]) if db.get("default") else ""
@@ -2266,6 +2307,17 @@ def check_db(tool, db, env_bin=""):
     saved config value was judged foreign, the detail says so and names the
     repair, whatever the graded default turned out to be."""
     ok, detail = _check_db_inner(tool, db, env_bin)
+    # Which copy answered. With a user root and a site root both in play, a line
+    # that gives only the path cannot tell "the shared one" from "a stale one of
+    # my own", and that is precisely the confusion worth preventing.
+    if ok and detail and (db.get("default_under") or (None,))[0] == "db_root":
+        try:
+            import site_paths  # sibling module, stdlib-only
+            whose = site_paths.which_db_root(detail, str(Path(__file__).resolve().parents[2]))
+            if whose:
+                detail = f"{detail} ({whose})"
+        except Exception:
+            pass
     val = config_value(tool, db["config_key"])
     if val and config_hygiene is not None:
         try:

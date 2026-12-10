@@ -122,7 +122,7 @@ suite_version: "2026.08.13"
 tools:
   - name: vsnp_gui
     repo: https://github.com/kapurlab/vsnp_gui.git
-    version: v0.4.167.4
+    version: v0.4.167.5
     updates: install
     ood_apps: [vsnp_gui]
     dev_apps: [vsnp_gui_dev]
@@ -147,7 +147,7 @@ tools:
 
   - name: amr_plus_gui
     repo: https://github.com/kapurlab/amr_plus_gui.git
-    version: v0.3.17
+    version: v0.3.18
     updates: install
     ood_apps: [amr_plus_gui]
     dev_apps: [amr_plus_gui_dev]
@@ -239,7 +239,7 @@ tools:
 
   - name: kraken_id_parse_gui
     repo: https://github.com/kapurlab/kraken_id_parse_gui.git
-    version: v0.2.31
+    version: v0.2.32
     updates: install
     ood_apps: [kraken_id_parse_gui]
     dev_apps: [kraken_id_parse_gui_dev]

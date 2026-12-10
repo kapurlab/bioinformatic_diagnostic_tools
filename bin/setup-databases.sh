@@ -211,13 +211,15 @@ fetcher() { command -v curl >/dev/null 2>&1 && echo "curl" || { command -v wget 
 # as `does not contain necessary file taxo.k2d` (the AMR pipeline's organism
 # detection, 2026-08-23). One list, used for both the skip and the verify.
 KRAKEN_FILES=(taxo.k2d opts.k2d hash.k2d)
-# Present is not whole. NCAH, 2026-12-10: hash.k2d was 0.7 GB of the ~7 GB this
-# build carries. All three names were there, so this function said "present",
-# re-running setup-databases changed nothing, and kraken2 loaded it, ran, and
-# classified 0.1% of a TB sample — which reads as an empty sample, not a broken
-# database, for every user of the shared copy. The floor is far under the real
-# size: it separates a download cut short from the database, not one build from
-# another.
+# Present is not the right one. NCAH, 2026-12-10: k2_viral had been extracted
+# into the folder named k2_standard_08gb, its own tarball still lying beside it,
+# so hash.k2d was 0.65 GB of the ~7 GB the standard build carries. All three
+# names were there, so this function said "present", re-running setup-databases
+# changed nothing, and kraken2 loaded it, ran, and classified 0.1% of a TB
+# sample — a viral database holds no Mycobacterium. It had been that way since
+# August, for every user of the shared copy. The floor is far under the real
+# size: it separates the right database from a wrong or half-arrived one, not
+# one build from another.
 KRAKEN_MIN_HASH=$(( 4 * 1024 * 1024 * 1024 ))
 file_bytes() {   # FILE — 0 when it is not there (GNU and BSD stat differ)
   stat -c%s "$1" 2>/dev/null || stat -f%z "$1" 2>/dev/null || echo 0

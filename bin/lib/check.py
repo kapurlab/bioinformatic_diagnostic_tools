@@ -2226,11 +2226,14 @@ def _check_db_inner(tool, db, env_bin=""):
             need = ", ".join(markers)
             return False, f"{val} — no {missing[0]} (kraken2 needs {need})"
         ok = bool(markers)
-        # Present is not whole. A download cut short leaves every file named and
-        # the big one a fraction of its size; kraken2 then loads it, runs, and
-        # classifies almost nothing, which reads as an empty sample rather than
-        # a broken database (NCAH, 2026-12-10: hash.k2d 0.7 GB of ~7, 0.1% of a
-        # TB sample classified, every user of the shared copy affected).
+        # Present is not the right one. NCAH, 2026-12-10: k2_viral had been
+        # extracted into the folder named k2_standard_08gb -- its own tarball
+        # was still lying beside it -- so hash.k2d was 0.65 GB of the ~7 GB the
+        # standard build carries. kraken2 loaded it without complaint, ran, and
+        # classified 0.1% of a TB sample, because a viral database holds no
+        # Mycobacterium. What reached the reader was an empty result. Size is
+        # what separates these cheaply: a database cut short and the wrong
+        # database both land far under, and both are wrong to run on.
         #
         # Only the database bdtools installs is judged, by its folder name: a
         # site that points kraken_db at a DB of its own picked that size and is
@@ -2246,9 +2249,10 @@ def _check_db_inner(tool, db, env_bin=""):
                 if got < need:
                     return False, (
                         f"{val} — {marker} is {got / 1024 ** 3:.1f} GB and this database's is "
-                        f"{need / 1024 ** 3:.0f} GB at least, so the download was cut short. "
-                        f"kraken2 still runs on it and classifies almost nothing, which looks "
-                        f"like an empty sample")
+                        f"{need / 1024 ** 3:.0f} GB at least, so this is not the database it "
+                        f"should be: a download cut short, or another database (k2_viral) "
+                        f"unpacked into its folder. kraken2 runs on it either way and "
+                        f"classifies almost nothing, which looks like an empty sample")
     elif kind == "file_prefix":
         ok = bool(list(p.parent.glob(p.name + ".*"))) if p.parent.is_dir() else False
     else:

@@ -45,7 +45,10 @@ Database `kind`:
   dir           a directory that must exist and be non-empty
   dir_marker    a directory that must contain every name in `markers` (kraken2's
                 taxo.k2d, opts.k2d, hash.k2d — all three, because its wrapper
-                aborts on the first one missing)
+                aborts on the first one missing). `min_bytes` adds a floor per
+                marker, applied ONLY when the path is the one bdtools installs
+                (`default_under`): a site that points the key at a DB of its own
+                chooses its own size and is never judged against ours.
   file_prefix   a BLAST-style db prefix: at least one `<value>.*` file must exist
   amrfinder_db  asked of amrfinder itself, not of the filesystem: it may use a
                 configured path or the copy inside its own env, and only the
@@ -106,6 +109,13 @@ REQUIREMENTS = {
              # hash.k2d-only check here and fail at run time with "does not
              # contain necessary file taxo.k2d".
              "markers": ["taxo.k2d", "opts.k2d", "hash.k2d"],
+             # Present is not the same as whole. NCAH, 2026-12-10: hash.k2d was
+             # 0.7 GB of the ~7 GB this build carries, every file was there, and
+             # kraken2 ran happily and classified 0.1% of a TB sample -- which
+             # reads as "nothing found in the sample", not as a broken database,
+             # and did so for every user of the shared copy. The floor is far
+             # below the real size and applies only to the DB bdtools installs.
+             "min_bytes": {"hash.k2d": 4 * 1024 ** 3},
              "default_under": ("db_root", "kraken2/k2_standard_08gb"),
              "fix": "bin/bdtools setup-databases kraken"},
             {"label": "BLAST ref_prok_rep_genomes", "config_key": "blast_db",
@@ -173,6 +183,7 @@ REQUIREMENTS = {
                          {"label": "Kraken2 DB (organism detection)",
                           "config_key": "kraken_db", "kind": "dir_marker",
                           "markers": ["taxo.k2d", "opts.k2d", "hash.k2d"],
+                          "min_bytes": {"hash.k2d": 4 * 1024 ** 3},
                           "optional": True,
                           "degrades": "organism detection falls back to MLST",
                           "fix": "bin/bdtools setup-databases kraken"},

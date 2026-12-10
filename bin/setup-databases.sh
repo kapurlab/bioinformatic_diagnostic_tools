@@ -211,18 +211,31 @@ fetcher() { command -v curl >/dev/null 2>&1 && echo "curl" || { command -v wget 
 # as `does not contain necessary file taxo.k2d` (the AMR pipeline's organism
 # detection, 2026-08-23). One list, used for both the skip and the verify.
 KRAKEN_FILES=(taxo.k2d opts.k2d hash.k2d)
+# Present is not whole. NCAH, 2026-12-10: hash.k2d was 0.7 GB of the ~7 GB this
+# build carries. All three names were there, so this function said "present",
+# re-running setup-databases changed nothing, and kraken2 loaded it, ran, and
+# classified 0.1% of a TB sample — which reads as an empty sample, not a broken
+# database, for every user of the shared copy. The floor is far under the real
+# size: it separates a download cut short from the database, not one build from
+# another.
+KRAKEN_MIN_HASH=$(( 4 * 1024 * 1024 * 1024 ))
+file_bytes() {   # FILE — 0 when it is not there (GNU and BSD stat differ)
+  stat -c%s "$1" 2>/dev/null || stat -f%z "$1" 2>/dev/null || echo 0
+}
 kraken_db_complete() {   # DIR
   local f; for f in "${KRAKEN_FILES[@]}"; do [[ -f "${1}/${f}" ]] || return 1; done
+  [[ "$(file_bytes "${1}/hash.k2d")" -ge ${KRAKEN_MIN_HASH} ]] || return 1
 }
-kraken_db_missing() {    # DIR — the first file kraken2 would complain about
+kraken_db_missing() {    # DIR — why it is not usable, in one phrase
   local f; for f in "${KRAKEN_FILES[@]}"; do
-    [[ -f "${1}/${f}" ]] || { printf '%s' "${f}"; return 0; }
+    [[ -f "${1}/${f}" ]] || { printf 'no %s' "${f}"; return 0; }
   done
+  printf 'hash.k2d is only %s GB' "$(( $(file_bytes "${1}/hash.k2d") / 1024 / 1024 / 1024 ))"
 }
 fetch_kraken() {
   if kraken_db_complete "${KRAKEN_DEST}"; then ok "kraken2 DB present: ${KRAKEN_DEST}"; return; fi
   if [[ -d "${KRAKEN_DEST}" && -n "$(ls -A "${KRAKEN_DEST}" 2>/dev/null)" ]]; then
-    warn "kraken2 DB at ${KRAKEN_DEST} is incomplete (no $(kraken_db_missing "${KRAKEN_DEST}")) — re-downloading"
+    warn "kraken2 DB at ${KRAKEN_DEST} is incomplete ($(kraken_db_missing "${KRAKEN_DEST}")) — re-downloading"
   fi
   # Room for it (common.sh, storage_preflight; exit 28 when there is none). The
   # archive streams straight into tar and is never on disk, so the extracted
@@ -240,7 +253,7 @@ fetch_kraken() {
     wget -qO- "${KRAKEN_URL}" | tar -xz -C "${KRAKEN_DEST}"
   fi
   kraken_db_complete "${KRAKEN_DEST}" \
-    || die "Kraken2 DB extracted but $(kraken_db_missing "${KRAKEN_DEST}") is missing — check the download"
+    || die "Kraken2 DB extracted but it is not whole ($(kraken_db_missing "${KRAKEN_DEST}")) — check the download"
   ok "kraken2 DB ready: ${KRAKEN_DEST}"
 }
 

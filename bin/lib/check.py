@@ -2226,6 +2226,29 @@ def _check_db_inner(tool, db, env_bin=""):
             need = ", ".join(markers)
             return False, f"{val} — no {missing[0]} (kraken2 needs {need})"
         ok = bool(markers)
+        # Present is not whole. A download cut short leaves every file named and
+        # the big one a fraction of its size; kraken2 then loads it, runs, and
+        # classifies almost nothing, which reads as an empty sample rather than
+        # a broken database (NCAH, 2026-12-10: hash.k2d 0.7 GB of ~7, 0.1% of a
+        # TB sample classified, every user of the shared copy affected).
+        #
+        # Only the database bdtools installs is judged, by its folder name: a
+        # site that points kraken_db at a DB of its own picked that size and is
+        # never measured against ours.
+        floors = db.get("min_bytes") or {}
+        mine = (db.get("default_under") or (None, ""))[1].rstrip("/").split("/")[-1]
+        if ok and floors and mine and p.name == mine:
+            for marker, need in floors.items():
+                try:
+                    got = (p / marker).stat().st_size
+                except OSError:
+                    continue
+                if got < need:
+                    return False, (
+                        f"{val} — {marker} is {got / 1024 ** 3:.1f} GB and this database's is "
+                        f"{need / 1024 ** 3:.0f} GB at least, so the download was cut short. "
+                        f"kraken2 still runs on it and classifies almost nothing, which looks "
+                        f"like an empty sample")
     elif kind == "file_prefix":
         ok = bool(list(p.parent.glob(p.name + ".*"))) if p.parent.is_dir() else False
     else:

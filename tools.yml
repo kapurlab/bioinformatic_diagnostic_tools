@@ -203,7 +203,10 @@ tools:
     # that can drift. An env built before the split may still contain a
     # genoflu; the runner prefers the sibling env, and only a FRESH rebuild
     # (install genoflu_gui --fresh) sheds it — --rebuild is additive.
-    packages: [bioconda::irma=1.3.5]
+    # 1.4.0 since 2026-12-11: what SciComp runs, and the newest that solves in
+    # this env (1.5.1 does not). Same platforms as 1.3.5: no IRMA has an
+    # osx-arm64 build (blat), so Apple Silicon runs the osx-64 one.
+    packages: [bioconda::irma=1.4.0]
 
   - name: genoflu_gui
     repo: https://github.com/kapurlab/genoflu_gui.git

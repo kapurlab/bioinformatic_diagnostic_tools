@@ -687,6 +687,8 @@ addEventListener('storage',e=>{if(e.key===THEME_KEY)applyTheme(preferredTheme(),
  .updates li{margin:2px 0}
  .updates .uheldnote{border-bottom:1px dotted currentColor;cursor:help}
  .updates .upending{margin-top:6px;color:var(--muted)}
+ .updates .umoved{margin:0 0 8px;padding:6px 10px;border-radius:8px;background:var(--drift-bg);
+   border:1px solid var(--drift-line);color:var(--drift-ink)}
  .updates a.uheldnote{color:inherit;text-decoration:none;cursor:pointer}
  .updates .uactions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
  .updates button.u{background:var(--accent);color:var(--button-ink)}
@@ -1323,6 +1325,22 @@ async function act(name,btn){
 let updatePolling = false;
 let updatesPoll = null;
 function renderUpdates(d){
+  renderUpdateList(d);
+  // Code older than the checkout (a pull or sync ran after this dashboard
+  // started): its list can offer what the new code has already done or
+  // recorded as impossible — the SciComp IRMA loop, 2026-12-11. Said first,
+  // above whatever the list says, because the list itself is the suspect.
+  if(d && d.checked && !d.checking && d.code_moved){
+    document.getElementById('updates').insertAdjacentHTML('afterbegin',
+      `<div class="umoved">⚠ <b>bdtools was updated after this dashboard started.</b> `
+      + `This page still runs the code it started with, so it can keep offering an update `
+      + `that has already run or cannot be installed. `
+      + (canControlG ? `Use <b>Restart dashboard</b> to load the new code.`
+                     : `Restart this dashboard session (end it and launch it again) to load the new code.`)
+      + `</div>`);
+  }
+}
+function renderUpdateList(d){
   const box = document.getElementById('updates');
   // Cleared up front, re-filled below only by the state that has something to
   // say. Every early return below therefore leaves the foot of the page empty

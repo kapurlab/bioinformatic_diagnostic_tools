@@ -799,6 +799,12 @@ def update_scope(target, running):
     return {scope}, {scope}
 
 
+def _checkout_head():
+    """The bdtools checkout's HEAD commit, or '' when git cannot say."""
+    r = git_read(REPO_DIR, "rev-parse", "HEAD")
+    return r.stdout.strip() if r is not None and r.returncode == 0 else ""
+
+
 def check_tool_updates():
     """Run `bdtools check-updates all`; return per-tool update records ([] on error)."""
     try:
@@ -1336,6 +1342,13 @@ class UpdateManager:
         self.lock = threading.Lock()
         self.updates_cache = None   # {"checked","items","any"}
         self.updates_checking = False
+        # The bdtools commit this dashboard process loaded its code from. A
+        # pull or sync moves the checkout under a running dashboard: the files
+        # it reads each time (tools.yml) are the new ones, the Python it
+        # imported is not. That mix kept offering IRMA 1.5.1 on SciComp
+        # (2026-12-11) after the update that records it as impossible had run
+        # with the new code, which records it where only the new code looks.
+        self.loaded_head = _checkout_head()
         self.job = {"running": False, "done": False, "ok": None, "target": None, "log": []}
 
     # --- checking ----------------------------------------------------------
@@ -1357,8 +1370,13 @@ class UpdateManager:
             # it — the dashboard said "up to date" over an env that could not
             # import what the new code imports.
             items.extend(env_update_records())
+            head = _checkout_head()
             cache = {"checked": True, "items": items,
                      "any": any(i["update_available"] for i in items),
+                     # This process runs older code than the checkout holds:
+                     # the page says to restart rather than trust its own list.
+                     "code_moved": bool(self.loaded_head and head
+                                        and head != self.loaded_head),
                      # Which verb the tool button will actually run here, so the
                      # banner's wording matches the command instead of always
                      # promising an environment rebuild (see tool_update_mode).

@@ -139,6 +139,25 @@ class ReadingTheLog(unittest.TestCase):
             out = sh(f'_solve_headline "{f}"')
             self.assertIn("requires libcurl >=8.10.1", out.stdout)
 
+    def test_an_unnamed_stop_still_quotes_what_conda_said(self):
+        # Ames, 2026-12-11: "conda stopped before solving" with nothing after
+        # it, run after run. mamba's own lines carry no "Error:".
+        mamba = ("Collecting package metadata: ...working... done\n"
+                 "critical libmamba   Could not open lockfile '/shared/pkgs/cache/cache.lock'\n")
+        odd = "Collecting package metadata: done\nKilled\n\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            for text, want in ((mamba, "critical libmamba Could not open lockfile"),
+                               (odd, "Killed"),
+                               (FETCH_LOG, "CondaHTTPError: HTTP 000")):
+                f = self.logfile(tmp, text)
+                out = sh(f'conda_stop_line "{f}"')
+                self.assertTrue(out.stdout.startswith(want), (want, out.stdout, out.stderr))
+            f = self.logfile(tmp, mamba)
+            out = sh(f'explain_conda_stop irma_gui other "{f}" conda /env; '
+                     'printf "\nSUMMARY=%s" "$CONDA_STOP_SUMMARY"')
+            self.assertIn("SUMMARY=irma_gui: conda stopped before solving — critical libmamba Could not open lockfile",
+                          out.stdout + out.stderr)
+
     def test_the_blocking_pin_is_read_from_the_log(self):
         with tempfile.TemporaryDirectory() as tmp:
             f = self.logfile(tmp, PIN_LOG)

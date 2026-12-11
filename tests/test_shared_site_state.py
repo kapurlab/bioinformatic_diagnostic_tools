@@ -288,5 +288,33 @@ class SharedCheckoutsAreReadableByEveryAccount(unittest.TestCase):
             self.assertEqual(r.stdout.strip(), "v0.4.170", f"{shell}: {r.stderr}")
 
 
+
+class OlderCodeIsNamed(unittest.TestCase):
+    def test_the_check_reports_a_checkout_that_moved_after_the_dashboard_started(self):
+        sc = load_suite_common()
+        heads = iter(["aaa", "bbb"])
+        with mock.patch.object(sc, "_checkout_head", lambda: next(heads)), \
+             mock.patch.object(sc, "check_bdtools_update", return_value=None), \
+             mock.patch.object(sc, "check_tool_updates", return_value=[]), \
+             mock.patch.object(sc, "package_update_records", return_value=[]), \
+             mock.patch.object(sc, "env_update_records", return_value=[]), \
+             mock.patch.object(sc, "tool_update_mode", return_value="sync"):
+            um = sc.UpdateManager()
+            um._check()
+        self.assertTrue(um.state()["code_moved"])
+
+    def test_the_same_commit_is_not_reported(self):
+        sc = load_suite_common()
+        with mock.patch.object(sc, "_checkout_head", return_value="aaa"), \
+             mock.patch.object(sc, "check_bdtools_update", return_value=None), \
+             mock.patch.object(sc, "check_tool_updates", return_value=[]), \
+             mock.patch.object(sc, "package_update_records", return_value=[]), \
+             mock.patch.object(sc, "env_update_records", return_value=[]), \
+             mock.patch.object(sc, "tool_update_mode", return_value="sync"):
+            um = sc.UpdateManager()
+            um._check()
+        self.assertFalse(um.state()["code_moved"])
+
+
 if __name__ == "__main__":
     unittest.main()

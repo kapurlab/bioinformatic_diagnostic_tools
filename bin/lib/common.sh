@@ -1523,6 +1523,20 @@ conda_error_line() {   # LOG
   grep -m1 -E '^[A-Za-z]*(Error|Exception):' "$1" 2>/dev/null | sed 's/[[:space:]]*$//' || true
 }
 
+# What conda said when it stopped for a reason none of the kinds below name:
+# its own exception line, else mamba's ("critical libmamba Could not open
+# lockfile …", which has no "Error:" in it), else the last thing it printed.
+# Never empty when the log has anything in it. The Ames HPC run of 2026-12-11
+# ended "irma_gui: conda stopped before solving" with nothing after it, and the
+# same unexplained offer came back on every run.
+conda_stop_line() {   # LOG
+  local line
+  line="$(conda_error_line "$1")"
+  [[ -n "${line}" ]] || line="$(grep -m1 -E '^(critical|error)[[:space:]]+libmamba' "$1" 2>/dev/null                                 | sed -E 's/[[:space:]]+/ /g; s/ $//' || true)"
+  [[ -n "${line}" ]] || line="$(grep -vE '^[[:space:]]*$' "$1" 2>/dev/null | tail -1                                 | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' || true)"
+  printf '%s' "${line}"
+}
+
 # LOG -> pin | unavailable | conflict | fetch | other
 #   pin          a pinned spec in conda's settings blocks the request (not the env)
 #   unavailable  the build does not exist for this platform      (evidence)
@@ -1578,7 +1592,7 @@ CONDA_STOP_SUMMARY=""
 explain_conda_stop() {   # TOOL KIND LOG CONDA ENVDIR
   local tool="$1" kind="$2" logf="$3" conda="$4" envdir="$5"
   local line pins p src
-  line="$(conda_error_line "${logf}")"
+  line="$(conda_stop_line "${logf}")"
   case "${kind}" in
     pin)
       pins="$(conda_conflicting_pins "${logf}")"

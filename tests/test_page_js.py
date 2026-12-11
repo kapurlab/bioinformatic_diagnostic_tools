@@ -111,7 +111,8 @@ class BannerRenderTests(unittest.TestCase):
             # element's HTML entirely.
             "const _els={};\n"
             "const _get=id=>(_els[id]=_els[id]||"
-            "{className:'',innerHTML:'',textContent:'',style:{}});\n"
+            "{className:'',innerHTML:'',textContent:'',style:{},"
+            "insertAdjacentHTML(p,h){this.innerHTML=h+(this.innerHTML||this.textContent);}});\n"
             "document={getElementById:_get};\n"
             "const _el=_get('updates');\n"
             # Defined above renderUpdates in PAGE, outside this slice; the
@@ -238,6 +239,25 @@ class BannerRenderTests(unittest.TestCase):
         html = self.render(f"[{tool}]")
         self.assertIn("Up to date", html)
         self.assertNotIn("Install tool updates", html)
+
+    def test_a_dashboard_running_older_code_says_so_above_its_list(self):
+        # SciComp, 2026-12-11: the checkout moved under a running dashboard, and
+        # its old code kept offering IRMA 1.5.1 that the new code had recorded
+        # as impossible. The list itself is the suspect, so the note comes first.
+        html = self.render_state(f"{{checked:true,code_moved:true,items:[{self.PKG}]}}")
+        self.assertIn("bdtools was updated after this dashboard started", html)
+        self.assertLess(html.index("updated after this dashboard started"),
+                        html.index("Updates available"))
+        self.assertIn("Restart this dashboard session", html)
+        quiet = self.render_state("{checked:true,code_moved:true,items:[]}")
+        self.assertIn("updated after this dashboard started", quiet)
+        self.assertIn("Up to date", quiet)
+
+    def test_no_older_code_note_when_the_code_is_current_or_a_check_is_running(self):
+        self.assertNotIn("updated after this dashboard started",
+                         self.render_state(f"{{checked:true,items:[{self.PKG}]}}"))
+        self.assertNotIn("updated after this dashboard started",
+                         self.render_state("{checked:true,checking:true,code_moved:true,items:[]}"))
 
     def test_a_held_package_is_not_offered_but_is_counted(self):
         # The whole point: a package that cannot be installed here must not put the

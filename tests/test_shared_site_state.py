@@ -196,14 +196,31 @@ class SharedCheckoutsAreReadableByEveryAccount(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.repo = os.path.join(self.tmp.name, "vsnp_gui")
+        # This machine's own git config must not decide the outcome: a CI
+        # runner trusts every directory (safe.directory=*, so nothing is ever
+        # refused) and has no identity (so a tag cannot be made). An empty
+        # global config, no system config, and an identity of our own.
+        empty = os.path.join(self.tmp.name, "gitconfig")
+        open(empty, "w").close()
+        clean = {"GIT_CONFIG_GLOBAL": empty, "GIT_CONFIG_NOSYSTEM": "1",
+                 "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+                 "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+        patcher = mock.patch.dict(os.environ, clean)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         git = lambda *a: subprocess.run(["git", "-C", self.repo, *a], check=True,
                                         capture_output=True)
         os.makedirs(self.repo)
         git("init", "-q")
-        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q",
-            "--allow-empty", "-m", "release")
+        git("commit", "-q", "--allow-empty", "-m", "release")
         git("tag", "-a", "v0.4.170", "-m", "v0.4.170")
         self.foreign = {"GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
+        probe = subprocess.run(["git", "-C", self.repo, "describe", "--tags"],
+                               env=dict(os.environ, **self.foreign),
+                               capture_output=True, text=True)
+        if probe.returncode == 0:
+            self.skipTest("this git cannot simulate another account's checkout "
+                          "(GIT_TEST_ASSUME_DIFFERENT_OWNER is new in 2.35.2)")
 
     def test_git_itself_refuses_the_foreign_checkout(self):
         # The failure this guards against, so the test below proves something.

@@ -711,13 +711,15 @@ says no database is configured.
 
 ### Step 2 — build the SNP table and tree
 
-1. Go to **Step 2**. On the **Build the comparison set** tab, leave box 1 (this
-   project's own samples) ticked.
-2. Click **Build comparison set**. vSNP3 copies in your Step 1 VCFs and checks
-   that they all used the **same reference** (it refuses to mix references —
-   that's correct behavior).
-3. Click **Run**.
-4. When it finishes, **Step 2 Results** shows the newest comparison (pick older
+1. Go to **Step 2**. On the **Compare this project** tab, leave box 1 (this
+   project's own samples) ticked. The list **N samples in vcf_database** below
+   the boxes shows every VCF Step 1 has added; a sample you excluded in Step 1
+   Results is already marked as left out.
+2. Click **Run**. It first copies in anything missing (your Step 1 VCFs, any
+   ticked reference database), checks that they all used the **same
+   reference** (it refuses to mix references — that's correct behavior), then
+   starts the comparison.
+3. When it finishes, **Step 2 Results** shows the newest comparison (pick older
    ones from the **Comparison:** list). Click **▶** next to a group to see its
    files.
 
@@ -845,7 +847,7 @@ Identical to Module 4:
 3. **Step 1**: **Grab ready-to-run samples** → **Run**.
 4. **Step 1 Results**: review, and tick **Exclude** for any failures (it saves
    by itself).
-5. **Step 2**: **Build comparison set** → **Run**.
+5. **Step 2**: **Run**.
 
 > 🏷 **Label the tree with your own names.** The tree tips default to the
 > accession. To show readable names (lineage/species), give each sample a label
@@ -1248,12 +1250,12 @@ O1 records at 100%; **HM625673** on itself, Kenya 2005, at 100%.
 
 ### Step 2 — whole-genome SNPs within a lineage
 
-The second tab, **Genome SNPs: build**, is ordinary vSNP3 Step 2, for samples
+The second tab, **Genome SNPs: this project**, is ordinary vSNP3 Step 2, for samples
 that landed on the **same** reference.
 
 1. In **Compare on reference**, choose **SAT1-I_KM268899 (2 samples)**. The
    two O samples are on other references and are left out; the panel says so.
-2. Click **Build comparison set**, then **Run**.
+2. Click **Run**.
 
 With only two samples the table is short. What gives it meaning is context: the
 other genomes of the serotype called against the same reference. A site that

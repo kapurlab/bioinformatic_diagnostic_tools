@@ -1101,12 +1101,14 @@ clean one.</li>
 </ol>
 <h3 id="step-2--build-the-snp-table-and-tree">Step 2 — build the SNP table and tree</h3>
 <ol>
-<li>Go to <strong>Step 2</strong>. On the <strong>Build the comparison set</strong> tab, leave box 1 (this
-project's own samples) ticked.</li>
-<li>Click <strong>Build comparison set</strong>. vSNP3 copies in your Step 1 VCFs and checks
-that they all used the <strong>same reference</strong> (it refuses to mix references —
-that's correct behavior).</li>
-<li>Click <strong>Run</strong>.</li>
+<li>Go to <strong>Step 2</strong>. On the <strong>Compare this project</strong> tab, leave box 1 (this
+project's own samples) ticked. The list <strong>N samples in vcf_database</strong> below
+the boxes shows every VCF Step 1 has added; a sample you excluded in Step 1
+Results is already marked as left out.</li>
+<li>Click <strong>Run</strong>. It first copies in anything missing (your Step 1 VCFs, any
+ticked reference database), checks that they all used the <strong>same
+reference</strong> (it refuses to mix references — that's correct behavior), then
+starts the comparison.</li>
 <li>When it finishes, <strong>Step 2 Results</strong> shows the newest comparison (pick older
 ones from the <strong>Comparison:</strong> list). Click <strong>▶</strong> next to a group to see its
 files.</li>
@@ -1232,7 +1234,7 @@ aligns to the same coordinates and Step 2 can compare them all in one tree.</li>
 <li><strong>Step 1</strong>: <strong>Grab ready-to-run samples</strong> → <strong>Run</strong>.</li>
 <li><strong>Step 1 Results</strong>: review, and tick <strong>Exclude</strong> for any failures (it saves
 by itself).</li>
-<li><strong>Step 2</strong>: <strong>Build comparison set</strong> → <strong>Run</strong>.</li>
+<li><strong>Step 2</strong>: <strong>Run</strong>.</li>
 </ol>
 <blockquote>
 <p>🏷 <strong>Label the tree with your own names.</strong> The tree tips default to the
@@ -1671,12 +1673,12 @@ published genome of the same isolate, TAN/27/2012); <strong>SRR18685705</strong>
 <strong>MH882609</strong>, a Kenya 2016 record, at 98.9%; <strong>EU448369</strong> among the UK 1967–68
 O1 records at 100%; <strong>HM625673</strong> on itself, Kenya 2005, at 100%.</p>
 <h3 id="step-2--whole-genome-snps-within-a-lineage">Step 2 — whole-genome SNPs within a lineage</h3>
-<p>The second tab, <strong>Genome SNPs: build</strong>, is ordinary vSNP3 Step 2, for samples
+<p>The second tab, <strong>Genome SNPs: this project</strong>, is ordinary vSNP3 Step 2, for samples
 that landed on the <strong>same</strong> reference.</p>
 <ol>
 <li>In <strong>Compare on reference</strong>, choose <strong>SAT1-I_KM268899 (2 samples)</strong>. The
 two O samples are on other references and are left out; the panel says so.</li>
-<li>Click <strong>Build comparison set</strong>, then <strong>Run</strong>.</li>
+<li>Click <strong>Run</strong>.</li>
 </ol>
 <p>With only two samples the table is short. What gives it meaning is context: the
 other genomes of the serotype called against the same reference. A site that

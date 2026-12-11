@@ -233,7 +233,7 @@ class RecordsAndCommands(unittest.TestCase):
         with mock.patch.object(self.sc, "tool_is_updatable", lambda n: True):
             import env_spec
             with mock.patch.object(env_spec, "blocked",
-                                   lambda name, missing: {"reason": "plotly conflicts", "missing": missing}
+                                   lambda name, missing, env_dir=None: {"reason": "plotly conflicts", "missing": missing}
                                    if name == "kraken_id_parse_gui" else None):
                 rec = self.sc.env_update_records()[0]
         self.assertFalse(rec["update_available"])

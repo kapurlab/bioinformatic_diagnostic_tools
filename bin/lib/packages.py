@@ -42,6 +42,7 @@ import urllib.request
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
+import env_records  # noqa: E402
 import manifest  # noqa: E402
 import tool_launch  # noqa: E402
 
@@ -140,7 +141,10 @@ _NOT_EVIDENCE = re.compile(
     r"UnavailableInvalidChannel|CondaToS|Terms of Service|NotWritableError")
 
 
-def record_unsatisfiable(tool, package, version, reason=""):
+_ENV_UNSAT = "unsatisfiable.json"   # <env>/.bdtools/<this> (env_records)
+
+
+def record_unsatisfiable(tool, package, version, reason="", env_dir=None):
     """Remember that <package>=<version> could not be installed for <tool> here.
 
     Written after a solve says no, so the dashboard stops offering an update that
@@ -150,21 +154,32 @@ def record_unsatisfiable(tool, package, version, reason=""):
     stored alongside for the same reason: the answer was about installing this
     version WITH those pins, so when the manifest's pin set changes the record no
     longer applies and the version is tried again (see the check in report()).
+
+    Stored INSIDE the env the tool launches from (env_records), so every account
+    that runs the env reads the same answer. Only when there is no such env, or
+    this account cannot write it, does it fall back to the per-user file it
+    always used.
     """
+    try:
+        pins = pins_for(tool)
+    except Exception:
+        pins = []   # unreadable manifest -> a pins mismatch later, i.e. a re-try
+    rec = {"version": version, "reason": reason, "at": int(time.time()),
+           "pins": pins, "gate": GATE_VERSION}
+    key = f"{tool}/{package}"
+    env = env_dir if env_dir is not None else env_dir_for(tool)
+    if env and env_records.writable(env):
+        shared = env_records.read(env, _ENV_UNSAT)
+        shared[key] = rec
+        if env_records.write(env, _ENV_UNSAT, shared):
+            return
     path = _unsat_path()
     try:
         with open(path, encoding="utf-8") as fh:
             data = json.load(fh)
     except (OSError, ValueError):
         data = {}
-    try:
-        pins = pins_for(tool)
-    except Exception:
-        pins = []   # unreadable manifest -> a pins mismatch later, i.e. a re-try
-    data.setdefault(_platform_key(), {})[f"{tool}/{package}"] = {
-        "version": version, "reason": reason, "at": int(time.time()),
-        "pins": pins, "gate": GATE_VERSION,
-    }
+    data.setdefault(_platform_key(), {})[key] = rec
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         tmp = f"{path}.{os.getpid()}.tmp"
@@ -175,8 +190,8 @@ def record_unsatisfiable(tool, package, version, reason=""):
         pass
 
 
-def unsatisfiable_here():
-    """{"tool/package": {"version","reason","at"}} recorded on this platform.
+def _unsatisfiable_per_user():
+    """{"tool/package": record} from this account's own file, this platform.
 
     On Darwin, records written before _hardware_machine existed may sit under
     either darwin-arm64 or darwin-x86_64 (whichever interpreter happened to
@@ -189,6 +204,8 @@ def unsatisfiable_here():
             data = json.load(fh)
     except (OSError, ValueError, AttributeError):
         return {}
+    if not isinstance(data, dict):
+        return {}
     merged = {}
     if platform.system() == "Darwin":
         for key in ("darwin-x86_64", "darwin-arm64"):
@@ -196,6 +213,74 @@ def unsatisfiable_here():
                 merged.update(data.get(key, {}))
     merged.update(data.get(_platform_key(), {}))
     return merged
+
+
+def unsatisfiable_here(env_dir=None):
+    """{"tool/package": {"version","reason","at",...}} known for this env.
+
+    With an env: the records stored in it, which every account reads alike.
+    This account's own older per-user records count too, but only when it can
+    write the env: then it could have run the update they describe, and they
+    are copied into the env so that everyone else sees them from now on. An
+    account that cannot write the env never ran an update in it, so a record
+    in its home says nothing about it.
+
+    Without an env (nothing installed, or a caller that does not know): the
+    per-user records, as before.
+    """
+    if not env_dir:
+        return _unsatisfiable_per_user()
+    shared = env_records.read(env_dir, _ENV_UNSAT)
+    if not env_records.writable(env_dir):
+        return shared
+    waiting = {k: v for k, v in _unsatisfiable_per_user().items() if k not in shared}
+    if not waiting:
+        return shared
+    # A per-user record is keyed by tool, not by env, so it moves only into the
+    # env that tool launches from now: a record about irma_gui never lands in
+    # the vSNP env. Only the tools named in waiting records are resolved, so
+    # the dashboard's discovery pass stays as cheap as it was.
+    here = os.path.realpath(env_dir)
+    runs_here = {}
+    moved = {}
+    for key, rec in waiting.items():
+        tool = key.split("/", 1)[0]
+        if tool not in runs_here:
+            env = env_dir_for(tool)
+            runs_here[tool] = bool(env) and os.path.realpath(env) == here
+        if runs_here[tool]:
+            moved[key] = rec
+    if moved and env_records.write(env_dir, _ENV_UNSAT, dict(shared, **moved)):
+        shared = dict(shared, **moved)
+        _forget_per_user(moved)
+    return shared
+
+
+def _forget_per_user(keys):
+    """Drop records from this account's file once they live in the env."""
+    path = _unsat_path()
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError):
+        return
+    if not isinstance(data, dict):
+        return
+    changed = False
+    for plat in data.values():
+        if isinstance(plat, dict):
+            for key in keys:
+                if plat.pop(key, None) is not None:
+                    changed = True
+    if not changed:
+        return
+    try:
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2)
+        os.replace(tmp, path)
+    except OSError:
+        pass
 
 
 # ----- the manifest side ---------------------------------------------------
@@ -388,7 +473,9 @@ def report(tools=None, use_network=True):
     wanted = set(tools) if tools else None
     specs = declared(tool_records)
     holds = held(tool_records)
-    unsat = unsatisfiable_here()
+    # What an update already tried is recorded per env (env_records), so it
+    # is read per env: the one each tool actually launches from.
+    unsat_by_env = {}
     cache = _load_cache()
     out = []
     for rec in tool_records:
@@ -407,7 +494,9 @@ def report(tools=None, use_network=True):
             # A version this machine has already PROVEN it cannot install counts as
             # held too, without needing a manifest edit — that record is per
             # platform, which a shared manifest cannot be.
-            tried = unsat.get(f"{tool}/{name}") or {}
+            if env not in unsat_by_env:
+                unsat_by_env[env] = unsatisfiable_here(env)
+            tried = unsat_by_env[env].get(f"{tool}/{name}") or {}
             # ...but only while the tool's pin set is the one the solve failed
             # under. A record written against a different set (or before pin
             # tracking existed) answers a question that is no longer being

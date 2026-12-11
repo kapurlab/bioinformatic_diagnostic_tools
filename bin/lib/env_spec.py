@@ -163,37 +163,90 @@ def drift(tool, spec_path=None, env_dir=None):
 # and `bdtools complete-env <tool>` from a terminal always retries.
 
 def _blocked_path(tool):
+    """This account's own record: where refusals were kept before env_records."""
     return os.path.join(_bdtools_home(), "state", f"{tool}.env-complete-blocked.json")
 
 
-def record_blocked(tool, missing_names, reason):
+_ENV_BLOCKED = "env-complete-blocked.json"   # <env>/.bdtools/<this>: {tool: record}
+
+
+def _env_for(tool, env_dir):
+    return env_dir if env_dir is not None else env_dir_for(tool)
+
+
+def record_blocked(tool, missing_names, reason, env_dir=None):
+    """Remember the refusal in the env itself, so every account sees it.
+
+    Falls back to this account's own file only when there is no env or it
+    cannot write the env (env_records explains why it moved)."""
+    rec = {"missing": sorted(missing_names), "reason": reason,
+           "when": time.strftime("%Y-%m-%d %H:%M")}
+    env = _env_for(tool, env_dir)
+    if env:
+        import env_records
+        if env_records.writable(env):
+            data = env_records.read(env, _ENV_BLOCKED)
+            data[tool] = rec
+            if env_records.write(env, _ENV_BLOCKED, data):
+                return
     path = _blocked_path(tool)
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
-            json.dump({"missing": sorted(missing_names), "reason": reason,
-                       "when": time.strftime("%Y-%m-%d %H:%M")}, fh)
+            json.dump(rec, fh)
     except OSError:
         pass
 
 
-def clear_blocked(tool):
+def clear_blocked(tool, env_dir=None):
+    """Forget the refusal: the env now has the packages, or a retry is wanted."""
+    env = _env_for(tool, env_dir)
+    if env:
+        import env_records
+        data = env_records.read(env, _ENV_BLOCKED)
+        if tool in data and env_records.writable(env):
+            data.pop(tool)
+            if data:
+                env_records.write(env, _ENV_BLOCKED, data)
+            else:
+                env_records.remove(env, _ENV_BLOCKED)
     try:
         os.unlink(_blocked_path(tool))
     except OSError:
         pass
 
 
-def blocked(tool, missing_names):
-    """The recorded refusal for exactly this set of missing names, or None."""
+def _matches(rec, missing_names):
+    return (isinstance(rec, dict)
+            and sorted(rec.get("missing") or []) == sorted(missing_names))
+
+
+def blocked(tool, missing_names, env_dir=None):
+    """The recorded refusal for exactly this set of missing names, or None.
+
+    Read from the env, alike for every account. This account's own older
+    record counts only when it can write the env (it could have run the
+    completion that was refused), and is then moved into the env."""
+    env = _env_for(tool, env_dir)
+    legacy = None
     try:
         with open(_blocked_path(tool), encoding="utf-8") as fh:
-            rec = json.load(fh)
+            legacy = json.load(fh)
     except (OSError, ValueError):
-        return None
-    if sorted(rec.get("missing") or []) != sorted(missing_names):
-        return None
-    return rec
+        legacy = None
+    if not env:
+        return legacy if _matches(legacy, missing_names) else None
+    import env_records
+    data = env_records.read(env, _ENV_BLOCKED)
+    rec = data.get(tool)
+    if rec is None and legacy and env_records.writable(env):
+        rec = legacy
+        if env_records.write(env, _ENV_BLOCKED, dict(data, **{tool: legacy})):
+            try:
+                os.unlink(_blocked_path(tool))   # it lives in the env now
+            except OSError:
+                pass
+    return rec if _matches(rec, missing_names) else None
 
 
 def main(argv):
@@ -209,10 +262,12 @@ def main(argv):
                     help="forget a recorded refusal (after a successful completion)")
     a = ap.parse_args(argv)
     d = drift(a.tool, spec_path=a.spec, env_dir=a.env)
+    env = (d or {}).get("env_dir") or a.env
     if a.clear_blocked:
-        clear_blocked(a.tool)
+        clear_blocked(a.tool, env_dir=env)
     if a.record_blocked is not None:
-        record_blocked(a.tool, [m["name"] for m in (d or {}).get("missing", [])], a.record_blocked)
+        record_blocked(a.tool, [m["name"] for m in (d or {}).get("missing", [])],
+                       a.record_blocked, env_dir=env)
     if a.field == "applies":
         print("true" if d is not None else "false")
         return 0

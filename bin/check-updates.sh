@@ -101,7 +101,7 @@ targets() { if [[ "${TARGET}" == "all" ]]; then manifest_names; else echo "${TAR
 report_one() {
   local name="$1" dir repo pinned installed inst_tag latest status
   dir="$(tool_dir "$name")"; repo="$(manifest_get "$name" repo)"; pinned="$(manifest_get "$name" version)"
-  installed="$([[ -d "${dir}/.git" ]] && git -C "$dir" describe --tags --always 2>/dev/null || echo '—')"
+  installed="$([[ -d "${dir}/.git" ]] && git_read "$dir" describe --tags --always 2>/dev/null || echo '—')"
   # `git describe` appends -N-g<hash> past a tag; the tag is what compares.
   inst_tag="${installed%%-*}"
   latest="$(latest_tag "$repo")"

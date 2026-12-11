@@ -286,6 +286,26 @@ site_tools_root() {
   )
 }
 
+# git_read DIR ARGS... — one READ-ONLY git command in a checkout of this
+# deployment, for any account (lock-step with suite_common.git_read). git 2.35.2+
+# refuses a repository another account owns, so on a site only the owners could
+# read which release a shared checkout is on. safe.directory is set for this one
+# command (command scope, git 2.38+); an older git that ignores it is handed the
+# repository explicitly, which it does not check. Never use it for fetch,
+# checkout or pull: those keep git's refusal.
+git_read() {
+  local d="$1"; shift
+  local real n
+  real="$(cd "${d}" 2>/dev/null && pwd -P)" || real="${d}"
+  n="${GIT_CONFIG_COUNT:-0}"
+  (
+    export "GIT_CONFIG_KEY_${n}=safe.directory" "GIT_CONFIG_VALUE_${n}=${d}" \
+           "GIT_CONFIG_KEY_$((n + 1))=safe.directory" "GIT_CONFIG_VALUE_$((n + 1))=${real}" \
+           "GIT_CONFIG_COUNT=$((n + 2))" GIT_TERMINAL_PROMPT=0
+    git -C "${d}" "$@" 2>/dev/null || git --git-dir="${d}/.git" --work-tree="${d}" "$@"
+  )
+}
+
 tool_dir() {
   local name="$1"
   local site_root; site_root="$(dirname "${REPO_DIR}")"

@@ -308,15 +308,54 @@ def version_key(tag):
     return tuple(int(p) for p in m.group(1).split(".")), m.group(2)
 
 
-def _git(directory, *args, timeout=15):
-    """(returncode, stdout) of one git command in `directory`; (None, '') if git
-    could not be run at all. Never prompts: a credential prompt in a background
-    check would hang it until the timeout."""
+def _dubious(stderr):
+    return "dubious ownership" in (stderr or "")
+
+
+def git_read(directory, *args, timeout=15):
+    """Run one READ-ONLY git command in a checkout of this deployment, for any
+    account; a CompletedProcess, or None if git could not be run at all.
+
+    A site's checkouts belong to the account that installed them, and since
+    git 2.35.2 git refuses to read a repository someone else owns ("detected
+    dubious ownership"). Every other account's dashboard then could not say
+    which release it was running: the cards lost their version line, and the
+    update check could not place a single tool (Ames HPC, 2026-12-11, for
+    every user but the owners, who had set safe.directory by hand).
+
+    These are the trees the account is already running code from, so their
+    git metadata is trusted for READING them: safe.directory is set for this
+    one command (command scope, honoured from git 2.38), and an older git that
+    ignores it is given the repository explicitly, which it does not check.
+    Commands that write (fetch, checkout, pull) do not come through here and
+    keep git's refusal, so a shared tree is only ever changed by an account
+    its owner configured for it. Never prompts: a credential prompt in a
+    background check would hang it until the timeout.
+    """
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    n = int(env.get("GIT_CONFIG_COUNT") or 0)
+    for value in dict.fromkeys((os.path.abspath(directory), os.path.realpath(directory))):
+        env["GIT_CONFIG_KEY_%d" % n] = "safe.directory"
+        env["GIT_CONFIG_VALUE_%d" % n] = value
+        n += 1
+    env["GIT_CONFIG_COUNT"] = str(n)
     try:
         r = subprocess.run(["git", "-C", directory] + list(args), env=env,
                            capture_output=True, text=True, timeout=timeout)
+        if r.returncode != 0 and _dubious(r.stderr):
+            r = subprocess.run(["git", "--git-dir", os.path.join(directory, ".git"),
+                                "--work-tree", directory] + list(args), env=env,
+                               capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
+        return None
+    return r
+
+
+def _git(directory, *args, timeout=15):
+    """(returncode, stdout) of one read-only git command in `directory`;
+    (None, '') if git could not be run at all (see git_read)."""
+    r = git_read(directory, *args, timeout=timeout)
+    if r is None:
         return None, ""
     return r.returncode, r.stdout.strip()
 
@@ -431,12 +470,8 @@ def tool_checkout_version(name):
         return ""
     if not os.path.isdir(os.path.join(directory, ".git")):
         return ""
-    try:
-        out = subprocess.run(["git", "-C", directory, "describe", "--tags", "--always"],
-                             capture_output=True, text=True, timeout=10)
-        return out.stdout.strip() if out.returncode == 0 else ""
-    except (OSError, subprocess.SubprocessError):
-        return ""
+    out = git_read(directory, "describe", "--tags", "--always", timeout=10)
+    return out.stdout.strip() if out is not None and out.returncode == 0 else ""
 
 
 def _managed_checkout_dir(name):
@@ -676,7 +711,7 @@ def env_update_records(names=None):
             # installed packages is named, not offered again (env_spec.blocked).
             try:
                 import env_spec
-                held = env_spec.blocked(name, missing)
+                held = env_spec.blocked(name, missing, env_dir=drift["env_dir"])
             except Exception:
                 held = None
         except Exception:
@@ -781,24 +816,33 @@ def check_tool_updates():
 
 def check_bdtools_update():
     """Is the umbrella (bdtools) checkout behind upstream? Record or None."""
-    git = ["git", "-C", REPO_DIR]
+    upstream = git_read(REPO_DIR, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    if upstream is None or upstream.returncode != 0:
+        return None  # no upstream tracking branch
     try:
-        if subprocess.run(git + ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
-                          capture_output=True, text=True, timeout=15).returncode != 0:
-            return None  # no upstream tracking branch
         # A failed fetch (no outbound network on this host) used to be ignored,
         # so rev-list compared HEAD against the STALE remote ref and reported
         # "0 new commits" — i.e. blindness rendered as up-to-date. Report it as
         # a failed check instead; the banner tells the user the check ran blind.
-        fetch_ok = subprocess.run(git + ["fetch", "--quiet"], capture_output=True,
-                                  text=True, timeout=60).returncode == 0
-        behind = subprocess.run(git + ["rev-list", "--count", "HEAD..@{u}"],
-                               capture_output=True, text=True, timeout=15).stdout.strip()
-        n = int(behind or "0")
-        current = subprocess.run(git + ["describe", "--tags", "--always"],
-                                capture_output=True, text=True, timeout=15).stdout.strip()
-    except (OSError, subprocess.SubprocessError, ValueError):
+        # The fetch WRITES into the shared checkout, so it is not a git_read: an
+        # account git refuses (it does not own the tree and its owner did not
+        # set safe.directory for it) does not run the suite's own check at all,
+        # rather than reporting the network as down.
+        fetch = subprocess.run(["git", "-C", REPO_DIR, "fetch", "--quiet"],
+                               env=dict(os.environ, GIT_TERMINAL_PROMPT="0"),
+                               capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
         return None
+    if fetch.returncode != 0 and _dubious(fetch.stderr):
+        return None
+    fetch_ok = fetch.returncode == 0
+    behind = git_read(REPO_DIR, "rev-list", "--count", "HEAD..@{u}")
+    described = git_read(REPO_DIR, "describe", "--tags", "--always")
+    try:
+        n = int((behind.stdout.strip() if behind is not None else "") or "0")
+    except ValueError:
+        return None
+    current = described.stdout.strip() if described is not None else ""
     return {
         "name": "bdtools",
         "label": "bdtools (suite + dashboard)",

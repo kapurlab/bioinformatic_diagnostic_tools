@@ -138,12 +138,16 @@ class CompleteEnv(unittest.TestCase):
         self.assertNotIn("plotly", self.installed())
         self.assertIn("left exactly as it was", r.stderr + r.stdout)
         self.assertIn("install kraken_id_parse_gui --rebuild", r.stdout)
-        rec = json.loads((self.home / "state" / f"{self.TOOL}.env-complete-blocked.json").read_text())
+        # Remembered in the env itself, where every account that runs it reads
+        # it (tests/test_shared_site_state.py), not in this account's home.
+        shared = self.env / ".bdtools" / "env-complete-blocked.json"
+        rec = json.loads(shared.read_text())[self.TOOL]
         self.assertEqual(rec["missing"], ["plotly"])
+        self.assertFalse((self.home / "state" / f"{self.TOOL}.env-complete-blocked.json").exists())
         # A later success forgets the refusal.
         r = self.run_it(self.TOOL)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertFalse((self.home / "state" / f"{self.TOOL}.env-complete-blocked.json").exists())
+        self.assertFalse(shared.exists())
 
     def test_a_settings_pin_is_named_and_not_remembered(self):
         # Conda stopped before solving: a pin in its settings (SciComp's

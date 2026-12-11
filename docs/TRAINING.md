@@ -712,9 +712,10 @@ says no database is configured.
 ### Step 2 — build the SNP table and tree
 
 1. Go to **Step 2**. On the **Compare this project** tab, leave box 1 (this
-   project's own samples) ticked. The list **N samples in vcf_database** below
-   the boxes shows every VCF Step 1 has added; a sample you excluded in Step 1
-   Results is already marked as left out.
+   project's own samples) ticked. The heading **N VCF files in vcf_database**
+   below the boxes counts every VCF Step 1 has added. If you excluded samples
+   in Step 1 Results, a second number beside it, **· M will be run**, says how
+   many the next Run compares; the excluded ones are marked in the list.
 2. Click **Run**. It first copies in anything missing (your Step 1 VCFs, any
    ticked reference database), checks that they all used the **same
    reference** (it refuses to mix references — that's correct behavior), then

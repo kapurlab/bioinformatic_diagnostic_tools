@@ -224,9 +224,9 @@ def _matches(rec, missing_names):
 def blocked(tool, missing_names, env_dir=None):
     """The recorded refusal for exactly this set of missing names, or None.
 
-    Read from the env, alike for every account. This account's own older
-    record counts only when it can write the env (it could have run the
-    completion that was refused), and is then moved into the env."""
+    Read from the env, alike for every account, else this account's own
+    record, which it writes to its home folder when it cannot write the env.
+    An account that can write the env moves that record into it."""
     env = _env_for(tool, env_dir)
     legacy = None
     try:
@@ -239,9 +239,9 @@ def blocked(tool, missing_names, env_dir=None):
     import env_records
     data = env_records.read(env, _ENV_BLOCKED)
     rec = data.get(tool)
-    if rec is None and legacy and env_records.writable(env):
+    if rec is None and legacy:
         rec = legacy
-        if env_records.write(env, _ENV_BLOCKED, dict(data, **{tool: legacy})):
+        if env_records.writable(env) and env_records.write(env, _ENV_BLOCKED, dict(data, **{tool: legacy})):
             try:
                 os.unlink(_blocked_path(tool))   # it lives in the env now
             except OSError:

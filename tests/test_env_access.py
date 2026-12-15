@@ -324,6 +324,53 @@ class ModeBits(unittest.TestCase):
         self.assertEqual((out.getvalue(), err.getvalue()), ("", ""))
 
 
+class TheSharedCondaIsSwept(unittest.TestCase):
+    """Ames HPC, 2026-12-15: every package update ended "conda ended with exit
+    code 126" for IRMA and AMRFinderPlus: the account could not run the site's
+    shared conda, while every tool still started. `bdtools access` swept each
+    tool's env and checkout, never the conda every update runs."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        old = EA.getxattr
+        EA.getxattr = None
+        self.addCleanup(setattr, EA, "getxattr", old)
+        self.base = os.path.join(self.tmp.name, "miniforge3")
+        os.makedirs(os.path.join(self.base, "bin"))
+        os.makedirs(os.path.join(self.base, "envs", "someenv"))
+        os.chmod(self.base, 0o755)
+        self.conda = os.path.join(self.base, "bin", "conda")
+        Path(self.conda).write_text("#!/bin/sh\n")
+        os.chmod(self.conda, 0o700)
+        Path(self.base, "envs", "someenv", "x").write_text("x")
+        os.chmod(os.path.join(self.base, "envs", "someenv", "x"), 0o600)
+        os.environ["BDTOOLS_SITE_CONDA_BASE"] = self.base
+        self.addCleanup(os.environ.pop, "BDTOOLS_SITE_CONDA_BASE", None)
+
+    def run_tools(self, names, fix=False):
+        out = StringIO()
+        with redirect_stdout(out), redirect_stderr(StringIO()):
+            rc = EA.cmd_tools(names, fix, False)
+        return rc, out.getvalue()
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads anything")
+    def test_access_conda_finds_and_repairs_the_shared_conda(self):
+        rc, out = self.run_tools(["conda"])
+        self.assertEqual(rc, 1, out)
+        self.assertIn("conda base", out)
+        self.assertIn("bin/conda", out)
+        self.assertNotIn("someenv", out, "its envs/ folder is the tools' business")
+        self.assertIn("bin/bdtools access conda --fix", out)
+        rc, out = self.run_tools(["conda"], fix=True)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(stat.S_IMODE(os.stat(self.conda).st_mode), 0o755)
+
+    def test_a_named_tool_alone_does_not_sweep_conda(self):
+        _rc, out = self.run_tools(["no_such_tool"])
+        self.assertNotIn("conda base", out)
+
+
 @unittest.skipUnless(BASH, "bash is required")
 class EveryTransactionSettles(unittest.TestCase):
     """The env_config bracket every conda call site already runs between."""

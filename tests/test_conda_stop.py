@@ -197,6 +197,22 @@ class ReadingTheLog(unittest.TestCase):
             self.assertEqual(out.returncode, 0, out.stderr)
             self.assertEqual(out.stdout.strip(), "solved", "a success is left as conda wrote it")
 
+    def test_a_conda_this_account_may_not_run_says_so_and_how_to_repair_it(self):
+        # Ames HPC, 2026-12-15: "conda ended with exit code 126", run after run.
+        with tempfile.TemporaryDirectory() as tmp:
+            conda = Path(tmp) / "conda"
+            conda.write_text("#!/bin/sh\necho hi\n")
+            conda.chmod(0o644)
+            log = Path(tmp) / "solve.log"
+            out = sh(f'rc=0; conda_logged "{log}" "{conda}" install || rc=$?; '
+                     f'echo "RC=$rc"; conda_failure_kind "{log}"; conda_stop_line "{log}"')
+            lines = out.stdout.splitlines()
+            self.assertNotEqual(lines[0], "RC=0", out.stderr)
+            self.assertEqual(lines[1], "other", "a refused conda proves nothing about the env")
+            self.assertIn("this account may not run conda", lines[2])
+            self.assertIn("bin/bdtools access conda --fix", lines[2])
+            self.assertIn("Permission denied", lines[2], "the shell's own words are kept")
+
     def test_update_packages_runs_its_solves_through_conda_logged(self):
         for fn in ("update_one_tool", "_unavailable_platforms"):
             body = _fn(fn)

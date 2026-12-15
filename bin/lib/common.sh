@@ -1428,8 +1428,12 @@ elapsed_since() {   # START (an earlier $SECONDS) -> "14s" or "3m 05s"
 conda_describe() {
   local c="$1" v solver
   v="$("${c}" --version 2>/dev/null | head -1)"
+  # No answer at all: conda did not run. Read as "no solver key", this said
+  # "classic solver" and offered a solver switch for a conda this account could
+  # not start (Ames HPC, 2026-12-15, exit 126).
+  if [[ -z "${v}" ]]; then printf 'did not run'; return 0; fi
   case "$(basename "${c}")" in
-    mamba|micromamba) printf '%s' "${v:-$(basename "${c}")}"; return 0;;
+    mamba|micromamba) printf '%s' "${v}"; return 0;;
   esac
   solver="$("${c}" config --show solver 2>/dev/null | sed -n 's/^solver:[[:space:]]*//p')"
   [[ -n "${solver}" ]] || solver="$("${c}" config --show experimental_solver 2>/dev/null \
@@ -1444,7 +1448,11 @@ say_conda() {   # CONDA
   _CONDA_SAID="$1"
   local d; d="$(conda_describe "$1")"
   info "  conda: $1 (${d})"
-  if [[ "${d}" == *"classic solver" ]]; then
+  if [[ "${d}" == "did not run" ]]; then
+    warn "this account could not run that conda (\`$1 --version\` gave nothing), so nothing below can be solved"
+    info "  check it:  bin/bdtools access conda"
+    info "  repair it, as its owner or an admin:  bin/bdtools access conda --fix"
+  elif [[ "${d}" == *"classic solver" ]]; then
     warn "this conda uses the classic solver — every solve and install below takes many times"
     info "  longer than with libmamba (conda's default since 23.10). An admin can switch it for"
     info "  everyone who uses this conda:"
@@ -1577,6 +1585,14 @@ conda_exit_note() {   # RC
       6)  printf 'conda aborted (signal 6) before it finished';;
       *)  printf 'conda was stopped by signal %s before it finished' "${sig}";;
     esac
+  elif [[ "${rc}" -eq 126 ]]; then
+    # The shell found conda and was refused it: conda itself, or the python
+    # its first line names, is not executable by this account. On a site
+    # whose shared tree is shared through ACLs, files a later conda run wrote
+    # can lack them (Ames HPC, 2026-11 and 2026-12).
+    printf 'this account may not run conda (exit 126: it, or the python it starts, is not executable for this account) — check: bin/bdtools access conda; repair, as its owner or an admin: bin/bdtools access conda --fix'
+  elif [[ "${rc}" -eq 127 ]]; then
+    printf 'conda, or the python it starts, was not found (exit 127)'
   else
     printf 'conda ended with exit code %s' "${rc}"
   fi
@@ -1592,7 +1608,25 @@ conda_logged() {   # LOG CMD...
   local logf="$1" rc=0; shift
   PYTHONUNBUFFERED=1 "$@" > "${logf}" 2>&1 || rc=$?
   if [[ ${rc} -ne 0 ]]; then
-    printf '\nbdtools: %s\n' "$(conda_exit_note "${rc}")" >> "${logf}" 2>/dev/null || true
+    # A refused or missing command: the shell said which file it could not
+    # run, and that one line is the whole log; keep its words. bash 3.2 under
+    # `set -e` reports the refusal as 1 rather than 126, so the line decides.
+    local said="" code="${rc}" lines
+    lines="$(grep -cvE '^[[:space:]]*$' "${logf}" 2>/dev/null || true)"
+    if [[ "${lines:-0}" -le 1 ]]; then
+      said="$(grep -m1 -E '(Permission denied|bad interpreter.*|cannot execute.*|[Nn]o such file or directory|command not found)$' \
+                "${logf}" 2>/dev/null | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' || true)"
+    fi
+    if [[ -n "${said}" && ( ${rc} -eq 1 || ${rc} -eq 126 || ${rc} -eq 127 ) ]]; then
+      case "${said}" in
+        *"command not found"|*"No such file or directory") code=127;;
+        *) code=126;;
+      esac
+    else
+      said=""
+    fi
+    printf '\nbdtools: %s%s\n' "$(conda_exit_note "${code}")" "${said:+ (the shell: ${said})}" \
+      >> "${logf}" 2>/dev/null || true
   fi
   return ${rc}
 }

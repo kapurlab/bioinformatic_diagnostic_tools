@@ -70,6 +70,18 @@ class Helpers(unittest.TestCase):
         self.assertEqual(out.stderr.count("uses the classic solver"), 1, "once per run")
         self.assertIn("config --system --set solver libmamba", out.stdout)
 
+    def test_a_conda_that_does_not_run_is_not_called_classic(self):
+        # Ames HPC, 2026-12-15: a conda the account could not execute (exit
+        # 126) was reported as "classic solver", with a solver switch as the fix.
+        with tempfile.TemporaryDirectory() as tmp:
+            c = self.fake_conda(tmp)
+            c.chmod(0o644)
+            out = sh(f'say_conda "{c}"')
+        self.assertIn("(did not run)", out.stdout)
+        self.assertNotIn("classic", out.stdout + out.stderr)
+        self.assertIn("could not run that conda", out.stderr)
+        self.assertIn("bin/bdtools access conda --fix", out.stdout)
+
     def test_the_install_reuses_the_dry_runs_index(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name in ("conda", "mamba"):

@@ -53,8 +53,9 @@ Standard library only, python 3.6+ (the HPC login nodes). CLI:
         after a conda transaction: repair what changed since EPOCH, report any
         older drift with the command that repairs it. Exit 1 if what changed is
         left unreadable.
-  env_access.py tools  [--fix] [--dry-run] [tool ...]
-        each tool's env and checkout, as a dashboard session launches it
+  env_access.py tools  [--fix] [--dry-run] [tool ... | conda]
+        each tool's env and checkout, as a dashboard session launches it, and
+        the site's shared conda (CONDA_BASE), which every update runs
 """
 import argparse
 import errno
@@ -519,9 +520,39 @@ def _tool_trees(names):
     return out
 
 
+# The name `bdtools access` takes for the site's shared conda.
+CONDA_NAME = "conda"
+
+
+def _conda_tree():
+    """The site's shared conda (sites/site.conf CONDA_BASE), as an access
+    target, or None. Every package update and env completion runs it, so an
+    account that cannot run it cannot update anything: the Ames HPC update of
+    2026-12-15 ended "conda ended with exit code 126" for IRMA and
+    AMRFinderPlus, run after run, while every tool itself still started. Its
+    own envs/ folder is left out: the tools' envs are swept by name."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    sys.path.insert(0, here)
+    try:
+        import site_paths  # noqa: E402  (sibling module, stdlib-only)
+        base = site_paths.site_conda_base()
+    except Exception:
+        return None
+    if not base or not os.path.isdir(str(base)):
+        return None
+    return (CONDA_NAME, "base", str(base), ("envs",), (".git",), "")
+
+
 def cmd_tools(names, fix, dry_run):
     bad = 0
-    for name, label, d, exclude, skip_names, problem in _tool_trees(names):
+    trees = _tool_trees([n for n in names if n != CONDA_NAME]) if names != [CONDA_NAME] else []
+    if not names or CONDA_NAME in names:
+        conda = _conda_tree()
+        if conda:
+            trees.insert(0, conda)
+        elif names:
+            print("--   conda: this site declares no shared conda (CONDA_BASE in sites/site.conf)")
+    for name, label, d, exclude, skip_names, problem in trees:
         if problem:
             print("--   %s: %s" % (name, problem))
             continue

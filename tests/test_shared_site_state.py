@@ -114,13 +114,20 @@ class HeldPackagesAreSharedThroughTheEnv(unittest.TestCase):
         self.assertEqual(left[PKG._platform_key()], {})
         self.assertTrue(self.report_as(self.garrett, can_write=False)["held"])
 
-    def test_a_record_in_the_home_of_an_account_that_cannot_write_the_env_is_not_evidence(self):
-        cache = Path(self.garrett) / "cache"
-        cache.mkdir(parents=True)
-        (cache / "unsatisfiable.json").write_text(json.dumps({PKG._platform_key(): {
-            "irma_gui/irma": {"version": "1.5.1", "reason": "his own",
-                              "pins": PKG.pins_for("irma_gui")}}}))
-        self.assertTrue(self.report_as(self.garrett, can_write=False)["update_available"])
+    def test_an_account_that_cannot_write_the_env_still_reads_its_own_answer(self):
+        # Ames HPC, 2026-12-15: an account that cannot write the env has its
+        # answer saved in its home folder. Ignoring it there meant it was never
+        # read, and the same offer came back after every try.
+        with mock.patch.dict(os.environ, {"BDTOOLS_HOME": self.garrett}), \
+             mock.patch.object(PKG, "env_dir_for", return_value=self.env), \
+             mock.patch.object(PKG.env_records, "writable", return_value=False):
+            PKG.record_unsatisfiable("irma_gui", "irma", "1.5.1", "his own solve")
+        self.assertTrue(os.path.exists(os.path.join(self.garrett, "cache", "unsatisfiable.json")))
+        garrett = self.report_as(self.garrett, can_write=False)
+        self.assertTrue(garrett["held"])
+        self.assertFalse(garrett["update_available"])
+        self.assertIn("his own solve", garrett["held_reason"])
+        # It stays his: nothing is written into an env he cannot write.
         self.assertFalse((Path(self.env) / ".bdtools").exists())
 
     def test_a_legacy_record_only_moves_into_the_env_its_tool_runs_from(self):

@@ -1138,7 +1138,15 @@ bin/bdtools access vsnp_gui --fix --dry-run
 bin/bdtools access vsnp_gui --fix
 ```
 
-Without a tool name it checks every tool. The env's top directory defines who
+Without a tool name it checks every tool, and the site's shared conda
+(`CONDA_BASE` in `sites/site.conf`). `bin/bdtools access conda` checks the
+shared conda alone. Every package update runs that conda, so an account that
+cannot run it cannot update anything, even though every tool still starts. On
+the Ames HPC (2026-12-15) the IRMA and AMRFinderPlus updates ended `conda ended
+with exit code 126` on every try. An update that meets this now says
+`this account may not run conda` and gives both commands.
+
+The env's top directory defines who
 the env is shared with. `access` lists every file those principals cannot read,
 grouped by what the file grants instead and who owns it. `--fix` gives each one
 the exact ACL that the other files of its kind (directory, executable, other

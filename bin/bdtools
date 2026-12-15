@@ -50,7 +50,10 @@
 #   bdtools access  [tool ...]          can everyone a tool's env and checkout are
 #                   [--fix] [--dry-run] shared with read every file in them? --fix
 #                                       gives each file they cannot read the access
-#                                       its siblings have (exit 1 if any is left)
+#                                       its siblings have (exit 1 if any is left).
+#                                       `conda` names the site's shared conda,
+#                                       which every update runs; no name checks
+#                                       it and every tool
 #   bdtools diagnose [tool ...]         dump EVERYTHING about how a tool
 #                                       resolves and runs, into one file to send
 #   bdtools lint    [tool ...]          (maintainer) flag dependency drift in repos

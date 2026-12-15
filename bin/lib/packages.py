@@ -218,12 +218,14 @@ def _unsatisfiable_per_user():
 def unsatisfiable_here(env_dir=None):
     """{"tool/package": {"version","reason","at",...}} known for this env.
 
-    With an env: the records stored in it, which every account reads alike.
-    This account's own older per-user records count too, but only when it can
-    write the env: then it could have run the update they describe, and they
-    are copied into the env so that everyone else sees them from now on. An
-    account that cannot write the env never ran an update in it, so a record
-    in its home says nothing about it.
+    With an env: the records stored in it, which every account reads alike,
+    plus this account's own per-user records for tools that launch from this
+    env. An account that can write the env moves those into it, so everyone
+    sees them from then on. One that cannot still counts them for itself:
+    record_unsatisfiable writes to the home folder exactly when the env is not
+    writable, after a solve this account ran, so ignoring it there meant the
+    answer was saved and never read, and the same offer came back after every
+    try (Ames HPC, 2026-12-15).
 
     Without an env (nothing installed, or a caller that does not know): the
     per-user records, as before.
@@ -231,8 +233,6 @@ def unsatisfiable_here(env_dir=None):
     if not env_dir:
         return _unsatisfiable_per_user()
     shared = env_records.read(env_dir, _ENV_UNSAT)
-    if not env_records.writable(env_dir):
-        return shared
     waiting = {k: v for k, v in _unsatisfiable_per_user().items() if k not in shared}
     if not waiting:
         return shared
@@ -250,10 +250,10 @@ def unsatisfiable_here(env_dir=None):
             runs_here[tool] = bool(env) and os.path.realpath(env) == here
         if runs_here[tool]:
             moved[key] = rec
-    if moved and env_records.write(env_dir, _ENV_UNSAT, dict(shared, **moved)):
-        shared = dict(shared, **moved)
+    if (moved and env_records.writable(env_dir)
+            and env_records.write(env_dir, _ENV_UNSAT, dict(shared, **moved))):
         _forget_per_user(moved)
-    return shared
+    return dict(shared, **moved)
 
 
 def _forget_per_user(keys):

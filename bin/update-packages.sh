@@ -288,14 +288,29 @@ _tool_pyver() {
 # ncbi-amrfinderplus 4.2.7 -> 4.2.22, six orderings: the short request finished 2
 # of 6 in under two minutes, the full one 6 of 6 in 8-12 s with the same answer
 # plus a newer seqkit. It can move such extras, so it is the second try, not the
-# first. KEEP is what tools.yml pins and this run leaves alone, as installed.
+# first, and it never takes an analysis package below the version installed
+# (env_spec.asked_for). KEEP is what tools.yml pins and this run leaves alone, as installed.
 SOLVE_SPECS=()
 KEEP=()
+# The order the answer came in (PYTHONHASHSEED, see conda_logged), for the install.
+SOLVE_SEED=0
+# conda_logged, asked again in another order when conda itself crashes: conda
+# 25.7.0 (libmambapy 2.0.8) died on signal 11 for three of six orders of the full
+# request while wording a refusal it gave plainly for the other three.
+_solve_once() {   # LOG CMD...
+  local rc seed
+  for seed in 0 1 2; do
+    SOLVE_SEED="${seed}"; rc=0
+    PYTHONHASHSEED="${seed}" conda_logged "$@" || rc=$?
+    case "${rc}" in 134|139) ;; *) return ${rc};; esac
+  done
+  return ${rc}
+}
 _solve_in_env() {   # TOOL LOG CONDA ENVDIR SPEC...
   local tool="$1" logf="$2" conda="$3" envdir="$4" rc=0 s t0=${SECONDS}; shift 4
   local first="${BDTOOLS_SOLVE_FIRST_SECS:-180}"
   SOLVE_SPECS=("$@")
-  SOLVE_LIMIT="${first}" conda_logged "${logf}" "${conda}" install --dry-run -y -p "${envdir}" \
+  SOLVE_LIMIT="${first}" _solve_once "${logf}" "${conda}" install --dry-run -y -p "${envdir}" \
       -c conda-forge -c bioconda "${SOLVE_SPECS[@]}" || rc=$?
   [[ ${rc} -eq 124 ]] || return ${rc}
   info "  no answer after $(elapsed_since "${t0}"); asking again with the rest of ${tool}'s packages named, which narrows the search…"
@@ -303,7 +318,7 @@ _solve_in_env() {   # TOOL LOG CONDA ENVDIR SPEC...
   while IFS= read -r s; do [[ -n "${s}" ]] && SOLVE_SPECS+=("${s}"); done < <(
     "${PYBIN}" "${KT_BIN_DIR}/lib/env_spec.py" "${tool}" --env "${envdir}" --field asked \
         --except "$(IFS=,; echo "${SOLVE_SPECS[*]}")" 2>/dev/null || true)
-  conda_logged "${logf}" "${conda}" install --dry-run -y -p "${envdir}" \
+  _solve_once "${logf}" "${conda}" install --dry-run -y -p "${envdir}" \
       -c conda-forge -c bioconda "${SOLVE_SPECS[@]}"
 }
 
@@ -628,13 +643,12 @@ _pin_env_subdir() {   # ENVDIR
 # same index makes the install's solve the one the dry run just approved, and on
 # shared storage the fetch is a real part of each solve's cost. conda only —
 # mamba's flags differ across its major versions, so it fetches as before.
-# The same PYTHONHASHSEED as the dry run, for the same order and so the same
-# answer (conda_logged).
+# In the order the dry run was answered (_solve_once), so with the same answer.
 _conda_install_set() {
   local conda="$1" envdir="$2" cache=(); shift 2
   _pin_env_subdir "${envdir}"
   [[ "$(basename "${conda}")" == conda ]] && cache=(--use-index-cache)
-  PYTHONHASHSEED="${PYTHONHASHSEED:-0}" \
+  PYTHONHASHSEED="${SOLVE_SEED:-0}" \
     run "${conda}" install -y -p "${envdir}" ${cache[@]+"${cache[@]}"} -c conda-forge -c bioconda "$@"
 }
 

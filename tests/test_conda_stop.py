@@ -214,7 +214,7 @@ class ReadingTheLog(unittest.TestCase):
             self.assertIn("Permission denied", lines[2], "the shell's own words are kept")
 
     def test_update_packages_runs_its_solves_through_conda_logged(self):
-        for fn in ("_solve_in_env", "_unavailable_platforms", "check_pins"):
+        for fn in ("_solve_once", "_unavailable_platforms", "check_pins"):
             body = _fn(fn)
             self.assertIn("conda_logged", body, fn)
             self.assertNotIn('> "${solvelog}" 2>&1', body, fn)
@@ -272,7 +272,7 @@ class UpdateOneTool(unittest.TestCase):
                              'esac\nexit 0\n')
             conda.chmod(0o755)
             body = ("REC_SEP=$'\\037'\n" + _fn("_pin_env_subdir") + _fn("_want_version")
-                    + _fn("_solve_in_env") + _fn("update_one_tool") + f'''
+                    + _fn("_solve_once") + _fn("_solve_in_env") + _fn("update_one_tool") + f'''
 records_for() {{ for p in sra-tools mafft blast; do printf '%s\\037bioconda\\037\\0379.9\\0379.9\\037{env}\\037\\037\\n' "$p"; done; }}
 require_updatable() {{ return 0; }}
 tool_dir() {{ echo "{tmp}"; }}

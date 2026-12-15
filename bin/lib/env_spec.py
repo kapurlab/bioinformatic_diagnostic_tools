@@ -162,12 +162,19 @@ def asked_for(tool, env_dir, without=(), spec_path=None):
     that fixes a build (an env restored from a lock file records every package
     that way) is an inventory, not a request, and is left out. `without` is
     specs whose packages the caller names itself.
+
+    A bioconda package is asked for at no less than the version installed.
+    Naming a package frees the solver to move it either way, and to fit
+    ncbi-amrfinderplus 4.2.22 into amr_plus_gui's Apple-silicon env it took
+    samtools from 1.24 back to 1.8 (2026-12-15). An update of one analysis
+    program must not put another one back; better no answer. Not conda-forge's:
+    fastapi going back a few releases is how that same update fits on Linux.
     """
     def name_of(spec):
         return _NAME_END.split(spec.split("::", 1)[-1], 1)[0].strip().lower()
 
     skip = {name_of(s) for s in without}
-    asked, installed = {}, set()
+    asked, installed, floor = {}, set(), {}
     meta = os.path.join(env_dir, "conda-meta")
     try:
         files = sorted(f for f in os.listdir(meta) if f.endswith(".json"))
@@ -181,12 +188,24 @@ def asked_for(tool, env_dir, without=(), spec_path=None):
             continue
         name = (rec.get("name") or "").lower()
         installed.add(name)
+        if "bioconda" in (rec.get("channel") or "") and rec.get("version"):
+            floor[name] = rec["version"]
         want = rec.get("requested_spec") or (rec.get("requested_specs") or [""])[-1]
         if want and want != "None" and "==" not in want and "://" not in want:
             asked[name] = want
     spec_path = spec_path if spec_path is not None else spec_path_for(tool)
     declared = {n: s for n, s in read_spec(spec_path)["declared"] if n in installed} if spec_path else {}
-    return [s for n, s in (declared or asked).items() if n not in skip]
+
+    def at_least(name, spec):
+        bare = spec.split("::", 1)[-1]
+        limit = bare[len(name):].strip()
+        # "name", "name>=1.13": the installed version is the new floor. Anything
+        # else (an exact version, an upper bound) says more than a floor does.
+        if name in floor and (not limit or re.fullmatch(r">=?\s*[^,|<>=!~]+", limit)):
+            return f"{spec[:len(spec) - len(bare)]}{name}>={floor[name]}"
+        return spec
+
+    return [at_least(n, s) for n, s in (declared or asked).items() if n not in skip]
 
 
 # ----- what this machine has shown it cannot add -----------------------------

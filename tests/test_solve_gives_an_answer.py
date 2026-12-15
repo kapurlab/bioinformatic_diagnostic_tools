@@ -146,7 +146,7 @@ class TheLimit(unittest.TestCase):
 class TheSecondRequest(unittest.TestCase):
     """update_one_tool against a conda that only answers when `pandas` is named."""
 
-    def run_update(self, answers=True, **env):
+    def run_update(self, answers=True, crashes="none", **env):
         with tempfile.TemporaryDirectory() as tmp:
             meta = Path(tmp) / "env" / "conda-meta"
             meta.mkdir(parents=True)
@@ -158,13 +158,14 @@ class TheSecondRequest(unittest.TestCase):
             calls = Path(tmp) / "calls"
             conda = script(Path(tmp) / "conda", f'''#!/bin/sh
 echo "$PYTHONHASHSEED $*" >> "{calls}"
+case "$PYTHONHASHSEED" in {crashes}) kill -SEGV $$;; esac
 case "$*" in *pandas*) [ {int(answers)} = 1 ] && exit 0;; esac
 sleep 300
 ''')
             body = ("REC_SEP=$'\\037'\n" + "".join(_fn(f) for f in (
-                        "_pin_env_subdir", "_want_version", "_solve_in_env", "_conda_install_set", "update_one_tool"))
+                        "_pin_env_subdir", "_want_version", "_solve_once", "_solve_in_env", "_conda_install_set", "update_one_tool"))
                     + f'''
-KEEP=(); SOLVE_SPECS=(); PKG_PY=/nonexistent
+KEEP=(); SOLVE_SPECS=(); SOLVE_SEED=0; PKG_PY=/nonexistent
 records_for() {{
   printf 'kraken2\\037bioconda\\0372.17.1\\0372.17.2\\0372.17.2\\037{tmp}/env\\037\\037\\n'
   printf 'krakentools\\037bioconda\\0371.2.1\\0371.2.1\\0371.2.1\\037{tmp}/env\\037\\037\\n'; }}
@@ -205,6 +206,18 @@ echo "FAILED=${{FAILED[*]:-}} BLOCKED=${{BLOCKED[*]:-}} CHANGED=$CHANGED"
         self.assertEqual({c.split()[0] for c in calls}, {"0"}, "and its order")
         self.assertIn("CHANGED=1", out.stdout)
 
+    def test_a_conda_that_crashes_is_asked_in_another_order(self):
+        out, calls = self.run_update(crashes="0")
+        self.assertIn("CHANGED=1", out.stdout, out.stderr)
+        self.assertEqual([c.split()[0] for c in calls], ["0", "1", "0", "1", "1"],
+                         "each request again after its crash; the install in the order that worked")
+
+    def test_a_conda_that_always_crashes_is_called_that(self):
+        out, calls = self.run_update(crashes="*")
+        self.assertEqual(len(calls), 3, calls)
+        self.assertIn("conda crashed (signal 11)", out.stdout)
+        self.assertIn("BLOCKED= CHANGED=0", out.stdout, "a crash proves nothing about the env")
+
     def test_no_answer_to_either_is_a_stop_and_nothing_is_recorded(self):
         out, calls = self.run_update(answers=False, BDTOOLS_SOLVE_MAX_SECS="1")
         self.assertEqual(len(calls), 2, calls)
@@ -229,6 +242,21 @@ class WhatTheEnvWasAskedFor(unittest.TestCase):
                         "mafft": {"requested_specs": ["mafft", "mafft=7.526"]}})
         got = env_spec.asked_for("vsnp_gui", env, ["vsnp3=3.38"], spec_path="")
         self.assertEqual(sorted(got), ["blast=2.17.0", "mafft=7.526"])
+
+    def test_an_analysis_package_is_never_asked_to_go_back(self):
+        # samtools 1.24 -> 1.8 was the solver's answer on Apple silicon.
+        bio = "https://conda.anaconda.org/bioconda/osx-arm64"
+        env = self.env({"samtools": {"version": "1.24", "channel": bio},
+                        "spades": {"version": "4.3.0", "channel": "bioconda"},
+                        "blast": {"version": "2.17.0", "channel": bio},
+                        "mafft": {"version": "7.526", "channel": bio},
+                        "fastapi": {"version": "0.141.1", "channel": "https://conda.anaconda.org/conda-forge/noarch"}})
+        spec = os.path.join(env, "environment.yml")
+        Path(spec).write_text("dependencies:\n  - samtools\n  - bioconda::spades>=3.15\n  - blast >=2.12,<3\n"
+                              "  - mafft=7\n  - fastapi>=0.115.0\n")
+        self.assertEqual(env_spec.asked_for("x", env, spec_path=spec),
+                         ["samtools>=1.24", "bioconda::spades>=4.3.0", "blast >=2.12,<3", "mafft=7",
+                          "fastapi>=0.115.0"])
 
     def test_a_lock_files_inventory_is_not_a_request(self):
         env = self.env({"zlib": {"requested_spec": "conda-forge/linux-64::zlib==1.3.1=hb9d3cd8_2"},

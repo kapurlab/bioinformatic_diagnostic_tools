@@ -391,6 +391,32 @@ class TheSharedCondaIsSwept(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(stat.S_IMODE(os.stat(self.conda).st_mode), 0o755)
 
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads anything")
+    def test_with_no_site_conda_it_finds_the_one_that_built_the_envs(self):
+        # The Ames HPC's site.conf declares no CONDA_BASE; an update finds the
+        # conda in each env's own history, and `access conda` must too.
+        os.environ.pop("BDTOOLS_SITE_CONDA_BASE", None)
+        env = os.path.join(self.tmp.name, "tools", "irma_gui", "env")
+        os.makedirs(os.path.join(env, "conda-meta"))
+        Path(env, "conda-meta", "history").write_text(
+            "==> 2026-10-01 <==\n# cmd: %s/bin/conda create -p %s irma=1.3.5\n" % (self.base, env))
+        trees = [("irma_gui", "env", env, (), (".git",), "")]
+        orig_tool_trees, orig_site = EA._tool_trees, None
+        EA._tool_trees = lambda names: list(trees) if not names else []
+        self.addCleanup(setattr, EA, "_tool_trees", orig_tool_trees)
+        import sys
+        sys.path.insert(0, str(ROOT / "bin" / "lib"))
+        import site_paths  # the module env_access asks
+        orig_site = site_paths.site_conda_base
+        site_paths.site_conda_base = lambda *a, **k: None
+        self.addCleanup(setattr, site_paths, "site_conda_base", orig_site)
+        rc, out = self.run_tools(["conda"])
+        self.assertIn("conda base %s" % self.base, out)
+        self.assertIn("bin/conda", out)
+        # A plain sweep does not walk a conda nobody declared.
+        _rc, out = self.run_tools([])
+        self.assertNotIn("conda base", out)
+
     def test_a_named_tool_alone_does_not_sweep_conda(self):
         _rc, out = self.run_tools(["no_such_tool"])
         self.assertNotIn("conda base", out)

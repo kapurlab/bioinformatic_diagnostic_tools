@@ -537,34 +537,73 @@ def _tool_trees(names):
 CONDA_NAME = "conda"
 
 
-def _conda_tree():
-    """The site's shared conda (sites/site.conf CONDA_BASE), as an access
-    target, or None. Every package update and env completion runs it, so an
-    account that cannot run it cannot update anything: the Ames HPC update of
-    2026-12-15 ended "conda ended with exit code 126" for IRMA and
-    AMRFinderPlus, run after run, while every tool itself still started. Its
-    own envs/ folder is left out: the tools' envs are swept by name."""
+def _creator_base(env):
+    """The conda base that built `env`, from the first "# cmd:" line of its
+    conda-meta/history, or "". The same reading as common.sh
+    env_creator_conda, which an update falls back to."""
+    try:
+        with open(os.path.join(env, "conda-meta", "history"), encoding="utf-8",
+                  errors="replace") as fh:
+            for line in fh:
+                if line.startswith("# cmd: "):
+                    exe = line[len("# cmd: "):].split()[0] if line[7:].split() else ""
+                    break
+            else:
+                return ""
+    except OSError:
+        return ""
+    for cut in ("/bin/", "/condabin/", "/lib/python"):
+        if cut in exe:
+            base = exe.split(cut, 1)[0]
+            return base if os.path.isdir(base) else ""
+    return ""
+
+
+def _conda_trees(tool_trees=None, fallback=True):
+    """The conda(s) a package update runs, as access targets: the site's
+    declared one (CONDA_BASE), else each one that built a tool's env, which
+    is where an update falls back to (common.sh conda_for_env). Every package
+    update and env completion runs it, so an account that cannot run it
+    cannot update anything: the Ames HPC update of 2026-12-15 ended "conda
+    ended with exit code 126" for IRMA and AMRFinderPlus, run after run, while
+    every tool itself still started. Its own envs/ folder is left out: the
+    tools' envs are swept by name. The fallback only when asked for by name
+    (`bdtools access conda`): on a laptop a plain `bdtools access` would
+    otherwise walk the person's own conda."""
     here = os.path.dirname(os.path.abspath(__file__))
     sys.path.insert(0, here)
+    bases = []
     try:
         import site_paths  # noqa: E402  (sibling module, stdlib-only)
-        base = site_paths.site_conda_base()
+        site = site_paths.site_conda_base()
     except Exception:
-        return None
-    if not base or not os.path.isdir(str(base)):
-        return None
-    return (CONDA_NAME, "base", str(base), ("envs",), (".git",), "")
+        site = None
+    if site and os.path.isdir(str(site)):
+        bases.append(str(site))
+    elif fallback:
+        # No site declaration (the Ames HPC's site.conf names none): the conda
+        # each tool's env was built with, as an update would choose it.
+        if tool_trees is None:
+            tool_trees = _tool_trees([])
+        for _name, label, d, _ex, _skip, problem in tool_trees:
+            if problem or label != "env":
+                continue
+            b = _creator_base(d)
+            if b and os.path.realpath(b) not in {os.path.realpath(x) for x in bases}:
+                bases.append(b)
+    return [(CONDA_NAME, "base", b, ("envs",), (".git",), "") for b in bases]
 
 
 def cmd_tools(names, fix, dry_run):
     bad = 0
     trees = _tool_trees([n for n in names if n != CONDA_NAME]) if names != [CONDA_NAME] else []
     if not names or CONDA_NAME in names:
-        conda = _conda_tree()
-        if conda:
-            trees.insert(0, conda)
+        condas = _conda_trees(None, fallback=bool(names))
+        if condas:
+            trees[:0] = condas
         elif names:
-            print("--   conda: this site declares no shared conda (CONDA_BASE in sites/site.conf)")
+            print("--   conda: found none — this site declares no CONDA_BASE in sites/site.conf, "
+                  "and no tool's env names the conda that built it")
     for name, label, d, exclude, skip_names, problem in trees:
         if problem:
             print("--   %s: %s" % (name, problem))

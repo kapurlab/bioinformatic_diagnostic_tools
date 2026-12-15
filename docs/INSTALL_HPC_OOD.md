@@ -1140,7 +1140,8 @@ bin/bdtools access vsnp_gui --fix
 
 Without a tool name it checks every tool, and the site's shared conda
 (`CONDA_BASE` in `sites/site.conf`). `bin/bdtools access conda` checks the
-shared conda alone. Every package update runs that conda, so an account that
+shared conda alone. When the site declares none, it checks the conda that built
+each tool's env, which is the one a package update falls back to. Every package update runs that conda, so an account that
 cannot run it cannot update anything, even though every tool still starts. On
 the Ames HPC (2026-12-15) the IRMA and AMRFinderPlus updates ended `conda ended
 with exit code 126` on every try. An update that meets this now says

@@ -51,9 +51,10 @@
 #                   [--fix] [--dry-run] shared with read every file in them? --fix
 #                                       gives each file they cannot read the access
 #                                       its siblings have (exit 1 if any is left).
-#                                       `conda` names the site's shared conda,
-#                                       which every update runs; no name checks
-#                                       it and every tool
+#                                       `conda` names the site's shared conda
+#                                       (else the one that built the tools'
+#                                       envs), which every update runs; no name
+#                                       checks the declared one and every tool
 #   bdtools diagnose [tool ...]         dump EVERYTHING about how a tool
 #                                       resolves and runs, into one file to send
 #   bdtools lint    [tool ...]          (maintainer) flag dependency drift in repos

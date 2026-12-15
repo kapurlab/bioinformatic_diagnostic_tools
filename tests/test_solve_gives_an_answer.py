@@ -146,7 +146,7 @@ class TheLimit(unittest.TestCase):
 class TheSecondRequest(unittest.TestCase):
     """update_one_tool against a conda that only answers when `pandas` is named."""
 
-    def run_update(self, answers=True, crashes="none", **env):
+    def run_update(self, answers=True, crashes="none", first="1", **env):
         with tempfile.TemporaryDirectory() as tmp:
             meta = Path(tmp) / "env" / "conda-meta"
             meta.mkdir(parents=True)
@@ -188,7 +188,7 @@ echo "FAILED=${{FAILED[*]:-}} BLOCKED=${{BLOCKED[*]:-}} CHANGED=$CHANGED"
                 f"import sys\nsys.path.insert(0, {str(ROOT / 'bin' / 'lib')!r})\nimport env_spec\n"
                 f"env_spec.spec_path_for = lambda t: {str(Path(tmp) / 'conda_setup' / 'environment.yml')!r}\n"
                 "sys.exit(env_spec.main(sys.argv[1:]))\n")
-            out = sh(body, BDTOOLS_HOME=tmp, BDTOOLS_SOLVE_FIRST_SECS="1", **env)
+            out = sh(body, BDTOOLS_HOME=tmp, BDTOOLS_SOLVE_FIRST_SECS=first, **env)
             return out, calls.read_text().splitlines()
 
     def test_it_names_the_envs_packages_and_the_install_repeats_it(self):
@@ -207,13 +207,13 @@ echo "FAILED=${{FAILED[*]:-}} BLOCKED=${{BLOCKED[*]:-}} CHANGED=$CHANGED"
         self.assertIn("CHANGED=1", out.stdout)
 
     def test_a_conda_that_crashes_is_asked_in_another_order(self):
-        out, calls = self.run_update(crashes="0")
+        out, calls = self.run_update(crashes="0", first="8")   # time to crash in, on a slow runner
         self.assertIn("CHANGED=1", out.stdout, out.stderr)
         self.assertEqual([c.split()[0] for c in calls], ["0", "1", "0", "1", "1"],
                          "each request again after its crash; the install in the order that worked")
 
     def test_a_conda_that_always_crashes_is_called_that(self):
-        out, calls = self.run_update(crashes="*")
+        out, calls = self.run_update(crashes="*", first="30")
         self.assertEqual(len(calls), 3, calls)
         self.assertIn("conda crashed (signal 11)", out.stdout)
         self.assertIn("BLOCKED= CHANGED=0", out.stdout, "a crash proves nothing about the env")

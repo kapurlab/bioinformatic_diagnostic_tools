@@ -27,7 +27,8 @@ changes one:
             everyone).
   expected  the readers of the env's (or checkout's) top directory, less its
             owner: who the site shares it with.
-  drift     a path one of those cannot read (or, for a directory, enter),
+  drift     a path one of those cannot read (or, for a directory, enter;
+            for a program, run),
             unless everyone can.
   repair    give the path the access its siblings have. On NFSv4, the exact ACL
             that the most same-kind paths (directory / executable / other file)
@@ -140,13 +141,24 @@ def acl_readers(aces, need):
     return out
 
 
+def _runs(st):
+    """A directory to enter or a program to run: then reading is not enough.
+
+    A program is a file its owner may execute. The 2026-11 Ames drift was
+    files nobody else could READ; the 2026-12-15 one was the shared conda,
+    readable by every group it is shared with and runnable by none of them
+    ("conda ended with exit code 126"). Asking only for read access called
+    that tree healthy: all 211,740 paths OK."""
+    return stat.S_ISDIR(st.st_mode) or bool(st.st_mode & stat.S_IXUSR)
+
+
 def mode_readers(st):
     """The same question asked of the mode bits."""
-    m, is_dir = st.st_mode, stat.S_ISDIR(st.st_mode)
+    m, runs = st.st_mode, _runs(st)
     out = set()
-    if m & stat.S_IRGRP and (not is_dir or m & stat.S_IXGRP):
+    if m & stat.S_IRGRP and (not runs or m & stat.S_IXGRP):
         out.add("group:%d" % st.st_gid)
-    if m & stat.S_IROTH and (not is_dir or m & stat.S_IXOTH):
+    if m & stat.S_IROTH and (not runs or m & stat.S_IXOTH):
         out.add(EVERYONE)
     return out
 
@@ -167,7 +179,7 @@ def readers(path, st, follow=False):
     raw = raw_acl(path, follow)
     if raw is None:
         return None, mode_readers(st)
-    need = READ_DATA | EXECUTE if stat.S_ISDIR(st.st_mode) else READ_DATA
+    need = READ_DATA | EXECUTE if _runs(st) else READ_DATA
     return raw, acl_readers(decode_acl(raw), need)
 
 
@@ -306,7 +318,8 @@ def _repair_one(rep, item, dry_run):
                     gid = want
                 add |= stat.S_IRGRP | (stat.S_IXGRP if x else 0)
         if dry_run:
-            return True, "would add the missing group/other read bits"
+            return True, ("would add the missing group/other read and execute bits" if x
+                          else "would add the missing group/other read bits")
         try:
             if gid is not None:
                 os.chown(p, -1, gid)
@@ -378,7 +391,7 @@ def describe_drift(rep, items, limit=4, indent="    "):
             what = "they grant %s instead (owner %s)" % (_names(extra), _owner(uid))
         else:
             what = "readable by their owner (%s) only" % _owner(uid)
-        lines.append("%s%s path(s) not readable by %s — %s, e.g."
+        lines.append("%s%s path(s) not usable by %s — %s, e.g."
                      % (indent, format(len(its), ","), _names(missing), what))
         for i in its[:limit]:
             lines.append("%s    %s" % (indent, _rel(rep, i["path"])))
@@ -401,9 +414,9 @@ def _headline(rep):
     if not rep.expected:
         return "OK", "%s: readable by its owner only — not shared, nothing to compare" % rep.root
     if not rep.drift:
-        return "OK", ("%s: all %s paths readable by %s (%.0fs)"
+        return "OK", ("%s: all %s paths usable by %s (read; programs and folders also run/entered) (%.0fs)"
                       % (rep.root, format(rep.checked, ","), _names(rep.expected), rep.seconds))
-    return "FIX", ("%s: %s of %s paths cannot be read by everyone it is shared with (%s)"
+    return "FIX", ("%s: %s of %s paths cannot be read, or run, by everyone it is shared with (%s)"
                    % (rep.root, format(len(rep.drift), ","), format(rep.checked, ","),
                       _names(rep.expected)))
 

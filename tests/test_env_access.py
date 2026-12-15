@@ -168,8 +168,24 @@ class AmesEnv(unittest.TestCase):
                           "lib/libssl.so.3", "lib/openssl-new"])
         text = "\n".join(EA.check_lines(rep))
         self.assertIn("FIX", text)
-        self.assertIn("not readable by group %s" % NCAH, text)
+        self.assertIn("not usable by group %s" % NCAH, text)
         self.assertIn("they grant group %s instead" % HOME, text)
+
+    def test_a_program_they_may_read_but_not_run_is_drift(self):
+        # Ames HPC, 2026-12-15: the shared conda was readable by every group it
+        # is shared with and runnable by none ("conda ended with exit code
+        # 126"), and the read-only check called all 211,740 paths OK.
+        read_only = EA.encode_acl([
+            (A, G, FULL & ~EA.EXECUTE, NCAH), (A, G, FULL_C, "0"), (A, G, RX, "0"),
+            (A, 0, OWNER_M, "OWNER@"), (A, G, 0, "GROUP@"), (A, 0, 0, "EVERYONE@")])
+        self.mk("bin/conda", read_only, mode=0o700)
+        self.mk("lib/data.txt", read_only, mode=0o600)   # not a program: reading is enough
+        rep = EA.scan(self.env)
+        drift = sorted(os.path.relpath(i["path"], self.env) for i in rep.drift)
+        self.assertIn("bin/conda", drift)
+        self.assertNotIn("lib/data.txt", drift)
+        EA.repair(rep)
+        self.assertEqual(self.acl_of("bin/conda"), GOOD_FILE, "given a runnable sibling's ACL")
 
     def test_fix_copies_each_kinds_good_acl(self):
         rep = EA.scan(self.env)
@@ -304,6 +320,15 @@ class ModeBits(unittest.TestCase):
         self.assertEqual(left, [])
         self.assertEqual((self.mode(lib), self.mode(data), self.mode(ok), self.mode(sub)),
                          (0o755, 0o644, 0o644, 0o755))
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads anything")
+    def test_a_program_others_may_read_but_not_run_is_opened_up(self):
+        prog = self.f("bin_conda", 0o744)
+        data = self.f("lib/notes.txt", 0o644)
+        rep = EA.scan(self.env)
+        self.assertEqual([os.path.basename(i["path"]) for i in rep.drift], ["bin_conda"])
+        EA.repair(rep)
+        self.assertEqual((self.mode(prog), self.mode(data)), (0o755, 0o644))
 
     def test_an_env_only_its_owner_can_read_is_left_alone(self):
         os.chmod(self.env, 0o700)

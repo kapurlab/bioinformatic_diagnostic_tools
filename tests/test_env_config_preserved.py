@@ -342,7 +342,7 @@ class EveryCondaCallSiteIsBracketed(unittest.TestCase):
     def test_update_packages(self):
         # The dashboard's "Update conda packages" — the Ames path.
         self._between("bin/update-packages.sh", "env_config_save",
-                      '_conda_install_set "${conda}" "${envdir}" "${specs[@]}" || _irc',
+                      '_conda_install_set "${conda}" "${envdir}" "${SOLVE_SPECS[@]}" || _irc',
                       "env_config_restore")
 
     def test_complete_env(self):

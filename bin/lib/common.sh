@@ -1465,6 +1465,13 @@ env_config_forget() {   # TOOL
   done
 }
 
+# _kill_tree PID — SIGKILL PID and all descendants (mamba spawns worker children).
+_kill_tree() {
+  local p
+  for p in $(pgrep -P "$1" 2>/dev/null); do _kill_tree "${p}"; done
+  kill -9 "$1" 2>/dev/null || true
+}
+
 # ---- how long a step took, and which conda took it -------------------------
 # A slow update can only be made faster once the log says which step was slow
 # and which conda ran it. On the suite's build Mac a kraken2 package update
@@ -1494,6 +1501,40 @@ conda_describe() {
   printf '%s, %s solver' "${v:-conda}" "${solver:-classic}"
 }
 
+# Solve with libmamba when conda's own settings say classic and libmamba is
+# there to use. Exports CONDA_SOLVER for the rest of this run and changes no
+# setting; say_conda says so.
+#
+# conda 26.3.2 ships libmamba and defaults to it, but one `solver: classic` line
+# in any .condarc wins. On the Ames HPC (2026-12-15) the two-package update sat
+# on its first solve for two hours that way, under a warning telling an admin how
+# to change the setting. `conda info` names libmambapy only when the solver really
+# loads, so a conda without it keeps what it has (and that warning).
+# BDTOOLS_CONDA_SOLVER=classic keeps the classic solver.
+_SOLVER_ASKED=""
+_SOLVER_WAS=""     # where `classic` was set, once switched away from it
+conda_use_libmamba() {   # CONDA
+  [[ "$(basename "$1")" == conda && "${_SOLVER_ASKED}" != "$1" ]] || return 0
+  _SOLVER_ASKED="$1"
+  [[ "${BDTOOLS_CONDA_SOLVER:-}" != classic ]] || return 0
+  # Captured, not piped into grep -q: under pipefail a conda still writing when
+  # grep leaves would read as "not classic".
+  local said
+  said="$("$1" config --show solver 2>/dev/null || true)"
+  [[ "${said}" =~ ^solver:[[:space:]]*classic ]] || return 0
+  said="$(CONDA_SOLVER=libmamba "$1" info 2>/dev/null || true)"
+  [[ "${said}" =~ solver/libmamba.*libmambapy/ ]] || return 0
+  _SOLVER_WAS="$("$1" config --show-sources 2>/dev/null | awk '
+    /^==> .* <==$/ { src = $0; sub(/^==> /, "", src); sub(/ <==$/, "", src); next }
+    /^(experimental_)?solver:[ \t]*classic/ { was = src }
+    END { printf "%s", was }' || true)"
+  case "${_SOLVER_WAS}" in
+    "")      _SOLVER_WAS="its settings";;
+    envvars) _SOLVER_WAS="the CONDA_SOLVER environment variable";;
+  esac
+  export CONDA_SOLVER=libmamba
+}
+
 # Say once per run which conda is about to solve, and flag the classic solver.
 _CONDA_SAID=""
 say_conda() {   # CONDA
@@ -1507,6 +1548,7 @@ say_conda() {   # CONDA
   esac
   info "  conda: ${real} (${d})"
   [[ -z "${names}" ]] || info "    started through its own python: its first line names ${names}, which is not on this machine"
+  [[ -z "${_SOLVER_WAS}" ]] || info "    ${_SOLVER_WAS} asks for the slow classic solver; libmamba is used for this run instead"
   if [[ "${d}" == "did not run" ]]; then
     warn "this account could not run that conda (\`$1 --version\` gave nothing), so nothing below can be solved"
     info "  check it:  bin/bdtools access conda"
@@ -1631,7 +1673,7 @@ session_memory_limit() {
 # One line on how a conda command ended, for an exit that left no reason in
 # its log. 128+N is signal N: 9 is the kernel's out-of-memory kill, and a
 # process killed that way prints nothing.
-conda_exit_note() {   # RC
+conda_exit_note() {   # RC [ELAPSED]
   local rc="$1" sig lim
   if [[ "${rc}" -gt 128 ]]; then
     sig=$(( rc - 128 ))
@@ -1652,6 +1694,8 @@ conda_exit_note() {   # RC
     printf 'this account may not run conda (exit 126: it, or the python it starts, is not executable for this account) — check: bin/bdtools access conda; repair, as its owner or an admin: bin/bdtools access conda --fix'
   elif [[ "${rc}" -eq 127 ]]; then
     printf 'conda, or the python it starts, was not found (exit 127)'
+  elif [[ "${rc}" -eq 124 ]]; then
+    printf 'conda was still solving after %s and was stopped' "${2:-its time limit}"
   else
     printf 'conda ended with exit code %s' "${rc}"
   fi
@@ -1663,9 +1707,41 @@ conda_exit_note() {   # RC
 # solving" with an empty log — still leaves a reason that conda_stop_line
 # quotes. Python output unbuffered, so what conda had printed reaches the log
 # even when it is killed. Returns conda's own status.
+#
+# Says once a minute that it is still at it (on stderr: one caller reads
+# stdout), and stops conda after SOLVE_LIMIT seconds, else BDTOOLS_SOLVE_MAX_SECS
+# (default 2400, 0 = no limit), returning 124. A solve can spin for hours without
+# ever answering, and it looked exactly like one that was working (Ames HPC,
+# 2026-12-15).
+#
+# PYTHONHASHSEED is fixed because the order conda hands the solver its requests
+# follows python's hash order, and on a hard set that order alone decides between
+# one minute and never: ncbi-amrfinderplus 4.2.22 into amr_plus_gui's env, six
+# seeds, two finished. Fixed, the install repeats the solve the dry run finished.
 conda_logged() {   # LOG CMD...
-  local logf="$1" rc=0; shift
-  PYTHONUNBUFFERED=1 "$@" > "${logf}" 2>&1 || rc=$?
+  local logf="$1" rc=0 pid t0=${SECONDS} e=0 next=60 nap=0.1 took=""
+  local limit="${SOLVE_LIMIT:-${BDTOOLS_SOLVE_MAX_SECS:-2400}}"; shift
+  PYTHONUNBUFFERED=1 PYTHONHASHSEED="${PYTHONHASHSEED:-0}" "$@" > "${logf}" 2>&1 &
+  pid=$!
+  # A background job does not get the terminal's Ctrl-C: pass it on.
+  trap '_kill_tree "${pid}"; exit 130' INT TERM
+  while kill -0 "${pid}" 2>/dev/null; do
+    sleep "${nap}"
+    e=$(( SECONDS - t0 ))
+    [[ ${e} -lt 2 ]] || nap=1
+    if [[ ${limit} -gt 0 && ${e} -ge ${limit} ]]; then
+      took="$(elapsed_since "${t0}")"
+      _kill_tree "${pid}"
+      break
+    fi
+    if [[ ${e} -ge ${next} ]]; then
+      info "    … still solving ($(elapsed_since "${t0}"))" >&2
+      next=$(( next + 60 ))
+    fi
+  done
+  { wait "${pid}" || rc=$?; } 2>/dev/null
+  trap - INT TERM
+  [[ -z "${took}" ]] || rc=124
   if [[ ${rc} -ne 0 ]]; then
     # A refused or missing command: the shell said which file it could not
     # run, and that one line is the whole log; keep its words. bash 3.2 under
@@ -1684,13 +1760,14 @@ conda_logged() {   # LOG CMD...
     else
       said=""
     fi
-    printf '\nbdtools: %s%s\n' "$(conda_exit_note "${code}")" "${said:+ (the shell: ${said})}" \
+    printf '\nbdtools: %s%s\n' "$(conda_exit_note "${code}" "${took}")" "${said:+ (the shell: ${said})}" \
       >> "${logf}" 2>/dev/null || true
   fi
   return ${rc}
 }
 
-# LOG -> pin | unavailable | conflict | fetch | other
+# LOG -> timeout | pin | unavailable | conflict | fetch | other
+#   timeout      bdtools stopped a solve that had not finished   (not evidence)
 #   pin          a pinned spec in conda's settings blocks the request (not the env)
 #   unavailable  the build does not exist for this platform      (evidence)
 #   conflict     the solve ran and the set cannot coexist         (evidence)
@@ -1700,7 +1777,10 @@ conda_logged() {   # LOG CMD...
 # (repodata.json): failed" above that error too.
 conda_failure_kind() {   # LOG
   local f="$1"
-  if grep -qE 'SpecsConfigurationConflictError|Requested specs conflict with configured specs' "${f}" 2>/dev/null; then
+  # First: the classic solver prints "Found conflicts!" while still looking.
+  if grep -q '^bdtools: conda was still solving after ' "${f}" 2>/dev/null; then
+    echo timeout
+  elif grep -qE 'SpecsConfigurationConflictError|Requested specs conflict with configured specs' "${f}" 2>/dev/null; then
     echo pin
   elif _solve_is_unavailable "${f}"; then
     echo unavailable
@@ -1747,6 +1827,15 @@ explain_conda_stop() {   # TOOL KIND LOG CONDA ENVDIR
   local line pins p src
   line="$(conda_stop_line "${logf}")"
   case "${kind}" in
+    timeout)
+      line="$(grep -m1 '^bdtools: conda was still solving after ' "${logf}" 2>/dev/null | sed 's/^bdtools: //' || true)"
+      warn "${tool}: ${line}. It had not found an answer either way."
+      info "  Give it longer: run the same command from a terminal with BDTOOLS_SOLVE_MAX_SECS=7200 in front."
+      info "  Or rebuild the env, which solves everything together:  bin/bdtools install ${tool} --fresh"
+      info "  Nothing was changed and nothing recorded. Full conda output: ${logf}"
+      CONDA_STOP_SUMMARY="${tool}: ${line}"
+      return 0
+      ;;
     pin)
       pins="$(conda_conflicting_pins "${logf}")"
       warn "${tool}: conda would not try these versions — a pin in conda's settings on this machine holds:"

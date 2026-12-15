@@ -151,7 +151,7 @@ type -t conda
 
 | What you have | What to do |
 |---|---|
-| conda ≥ 23.10 | Nothing. libmamba is already the default. |
+| conda ≥ 23.10 | Nothing. libmamba is already the default. If a `.condarc` still says `solver: classic`, `bdtools` uses libmamba for its own installs and updates anyway, and says which file asked for classic (`BDTOOLS_CONDA_SOLVER=classic` keeps it). Your own `conda` commands still follow that file. |
 | Older conda, but `conda config --show solver` works | `export CONDA_SOLVER=libmamba` before Step 3. If the solver is missing, `conda install -n base conda-libmamba-solver` first (or ask your admin to). |
 | Older conda, no libmamba available, `mamba` 1.x on `PATH` | This is the one case where mamba is the right answer: `export CONDA_FRONTEND="$(command -v mamba)"` before Step 3. |
 | `mamba` 2.x | Do **not** point the build at it. mamba 2.5 ran `amr_plus_gui`'s environment at 100% CPU for over two hours without finishing, while conda/libmamba solved the identical spec in about six minutes. Use conda from the same base instead. |

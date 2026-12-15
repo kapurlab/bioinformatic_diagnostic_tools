@@ -25,11 +25,11 @@ lines, with an optional `- pip:` sub-list. pip entries are skipped: conda-meta
 cannot see them, and the installers' own pip step owns them.
 
     env_spec.py <tool> [--spec PATH] [--env PATH] [--field FIELD]
-                [--record-blocked REASON] [--clear-blocked]
+                [--except SPEC,SPEC] [--record-blocked REASON] [--clear-blocked]
 
 Without --field, one JSON object; with it, that field alone, lists one per line
 (`missing` and `declared` print the spec strings, e.g. "plotly <6", which is
-what conda wants to hear).
+what conda wants to hear). `asked` is what the env was built from (asked_for).
 """
 import json
 import os
@@ -154,6 +154,41 @@ def drift(tool, spec_path=None, env_dir=None):
     }
 
 
+def asked_for(tool, env_dir, without=(), spec_path=None):
+    """The packages `env_dir` was asked to have, as specs conda can be given.
+
+    The tool's environment.yml, the entries the env has; for a tool without one
+    (vsnp_gui), what conda-meta records as asked for by name. An entry there
+    that fixes a build (an env restored from a lock file records every package
+    that way) is an inventory, not a request, and is left out. `without` is
+    specs whose packages the caller names itself.
+    """
+    def name_of(spec):
+        return _NAME_END.split(spec.split("::", 1)[-1], 1)[0].strip().lower()
+
+    skip = {name_of(s) for s in without}
+    asked, installed = {}, set()
+    meta = os.path.join(env_dir, "conda-meta")
+    try:
+        files = sorted(f for f in os.listdir(meta) if f.endswith(".json"))
+    except OSError:
+        return []
+    for f in files:
+        try:
+            with open(os.path.join(meta, f), encoding="utf-8") as fh:
+                rec = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        name = (rec.get("name") or "").lower()
+        installed.add(name)
+        want = rec.get("requested_spec") or (rec.get("requested_specs") or [""])[-1]
+        if want and want != "None" and "==" not in want and "://" not in want:
+            asked[name] = want
+    spec_path = spec_path if spec_path is not None else spec_path_for(tool)
+    declared = {n: s for n, s in read_spec(spec_path)["declared"] if n in installed} if spec_path else {}
+    return [s for n, s in (declared or asked).items() if n not in skip]
+
+
 # ----- what this machine has shown it cannot add -----------------------------
 # A declared package that cannot be added without moving packages already
 # installed is a property of the env, not a transient failure; offering it on
@@ -255,12 +290,19 @@ def main(argv):
     ap.add_argument("tool")
     ap.add_argument("--spec", default=None, help="environment.yml to read (default: the tool's)")
     ap.add_argument("--env", default=None, help="env prefix to read (default: the one a launch uses)")
-    ap.add_argument("--field", choices=["applies", "env_dir", "spec", "channels", "missing", "declared"])
+    ap.add_argument("--field", choices=["applies", "env_dir", "spec", "channels", "missing", "declared", "asked"])
+    ap.add_argument("--except", dest="without", default="", metavar="SPEC,SPEC",
+                    help="with --field asked: leave these packages out")
     ap.add_argument("--record-blocked", metavar="REASON",
                     help="record that the missing set could not be added here")
     ap.add_argument("--clear-blocked", action="store_true",
                     help="forget a recorded refusal (after a successful completion)")
     a = ap.parse_args(argv)
+    if a.field == "asked":
+        env = a.env or env_dir_for(a.tool)
+        for item in asked_for(a.tool, env, a.without.split(","), a.spec) if env else []:
+            print(item)
+        return 0
     d = drift(a.tool, spec_path=a.spec, env_dir=a.env)
     env = (d or {}).get("env_dir") or a.env
     if a.clear_blocked:

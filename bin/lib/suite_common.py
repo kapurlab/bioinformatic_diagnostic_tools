@@ -1418,7 +1418,8 @@ class UpdateManager:
         with self.lock:
             if self.job["running"]:
                 return False, "an update is already running"
-            self.job = {"running": True, "done": False, "ok": None, "target": target, "log": []}
+            self.job = {"running": True, "done": False, "ok": None, "target": target, "log": [],
+                        "started": time.monotonic()}
         # Non-daemon by design: if the user presses Ctrl-C during an update,
         # Python waits for the checkout/environment operation instead of
         # orphaning it halfway through.
@@ -1465,6 +1466,8 @@ class UpdateManager:
         # remaining tool is independent, and stopping early would leave the run
         # half-applied for reasons unrelated to those tools.
         ok = bool(cmds)
+        with self.lock:
+            self.job.setdefault("started", time.monotonic())
         for cmd in cmds:
             try:
                 proc = subprocess.Popen(cmd, cwd=REPO_DIR, stdout=subprocess.PIPE,
@@ -1487,6 +1490,7 @@ class UpdateManager:
             self.job["done"] = True
             self.job["ok"] = ok
             self.job["storage"] = storage
+            self.job["took"] = time.monotonic() - self.job["started"]
         self.check_async(force=True)  # refresh the banner after applying
 
     def job_status(self):
@@ -1494,4 +1498,7 @@ class UpdateManager:
             j = self.job
             return {"running": j["running"], "done": j["done"], "ok": j["ok"],
                     "target": j["target"], "log": j["log"][-400:],
-                    "storage": j.get("storage") or []}
+                    "storage": j.get("storage") or [],
+                    # Seconds so far, or in all once done: the page counts from it.
+                    "elapsed": int(j["took"] if "took" in j else
+                                   time.monotonic() - j["started"] if "started" in j else 0)}

@@ -122,7 +122,7 @@ export CONDA_DEFAULT_CHANNELS="${CONDA_DEFAULT_CHANNELS:-conda-forge,bioconda}"
 # operator hasn't already chosen a frontend.
 if [[ -z "${CONDA_FRONTEND:-}" ]]; then
   _cf_base="$(conda_base_dir 2>/dev/null || true)"
-  [[ -n "${_cf_base}" && -x "${_cf_base}/bin/conda" ]] && export CONDA_FRONTEND="${_cf_base}/bin/conda"
+  [[ -n "${_cf_base}" && -x "${_cf_base}/bin/conda" ]] && export CONDA_FRONTEND="$(conda_runnable "${_cf_base}/bin/conda")"
 fi
 
 # Progress helpers for the long, often-silent build steps (conda solve, package
@@ -214,12 +214,7 @@ _watched_bytes() {
   echo "${total}"
 }
 
-# _kill_tree PID — SIGKILL PID and all descendants (mamba spawns worker children).
-_kill_tree() {
-  local p
-  for p in $(pgrep -P "$1" 2>/dev/null); do _kill_tree "${p}"; done
-  kill -9 "$1" 2>/dev/null || true
-}
+# _kill_tree lives in lib/common.sh: conda_logged stops a runaway solve with it too.
 
 # _env_built [conda_base] — is the tool's target conda env created yet? Handles
 # both a prefix env (<checkout>/env) and a named --personal env (<base>/envs/<name>).
@@ -1355,6 +1350,13 @@ build() {
   check_storage
   discard_env_for_fresh
   ensure_conda_subdir
+  # Before anything solves, a delegated deploy/install.sh included: not the
+  # classic solver because of a line in a .condarc (common.sh).
+  local _solver_conda; _solver_conda="$(detect_conda 2>/dev/null || true)"
+  if [[ -n "${_solver_conda}" ]]; then
+    conda_use_libmamba "${_solver_conda}"
+    [[ -z "${_SOLVER_WAS}" ]] || info "${_SOLVER_WAS} asks for conda's slow classic solver; libmamba is used for this build instead"
+  fi
   # Guard the existing env's activation hooks before anything runs conda —
   # including a delegated deploy/install.sh, whose own conda calls hit the same
   # upstream CONDA_BACKUP_* bug (see harden_conda_hooks).

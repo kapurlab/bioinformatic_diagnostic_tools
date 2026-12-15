@@ -702,6 +702,7 @@ addEventListener('storage',e=>{if(e.key===THEME_KEY)applyTheme(preferredTheme(),
  .urun .uclose{background:transparent;color:var(--accent-text);padding:2px 6px;font-weight:600}
  .urun .uclose:hover{background:transparent;text-decoration:underline}
  .urun .uhead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+ .urun .uclock{color:var(--muted);font-variant-numeric:tabular-nums;margin-left:6px}
  .ulog{margin-top:10px;background:var(--log-bg);color:var(--log-ink);border-radius:8px;padding:8px 10px;
    font-size:12px;line-height:1.45;max-height:220px;overflow:auto;white-space:pre-wrap}
  .udone{margin-top:8px;font-weight:600}
@@ -1591,10 +1592,26 @@ function runPanel(){
   // previous run's outcome line into the next one would be worse than empty.
   const p = document.getElementById('urun');
   p.style.display='';
-  p.innerHTML = `<div class="uhead"><b id="utitle2">Update running…</b>`
+  p.innerHTML = `<div class="uhead"><span><b id="utitle2">Update running…</b> `
+    + `<span id="uclock" class="uclock"></span></span>`
     + `<button class="uclose" onclick="closeRun()">Hide</button></div>`
     + `<div id="ulog" class="ulog"></div><div id="udone" class="udone"></div>`;
+  runSince=Date.now(); clearInterval(runClock); runClock=setInterval(runTick,1000); runTick();
   return p;
+}
+// A running update shows how long it has been at it, from the click until it
+// ends. Two hours on one solve and two minutes looked the same (Ames, 2026-12-15).
+let runSince=0, runClock=0;
+function runTick(){
+  const c=document.getElementById('uclock'); if(!c){ clearInterval(runClock); return; }
+  const s=Math.max(0,Math.round((Date.now()-runSince)/1000)), p=n=>String(n).padStart(2,'0');
+  c.textContent = s<60 ? s+'s' : s<3600 ? Math.floor(s/60)+'m '+p(s%60)+'s'
+                : Math.floor(s/3600)+'h '+p(Math.floor(s/60)%60)+'m';
+}
+function runStop(seconds){
+  clearInterval(runClock);
+  if(seconds==null){ const c=document.getElementById('uclock'); if(c) c.textContent=''; return; }
+  runSince=Date.now()-seconds*1000; runTick();
 }
 function runTitle(text){
   const t=document.getElementById('utitle2'); if(t) t.textContent=text;
@@ -1645,13 +1662,13 @@ async function applyUpdates(target,btn){
     if(!j.started){
       // Replace "Starting…", do not append to it: a panel that still opens with
       // "Starting…" ten minutes after a refusal reads as a hang (Ames, 2026-10-02).
-      runTitle('Update not started — nothing is running and nothing was changed');
+      runStop(); runTitle('Update not started — nothing is running and nothing was changed');
       if(log) log.textContent = describeBlock(j)+'\\n';
       document.querySelectorAll('.updates button').forEach(b=>b.disabled=false);
       return;
     }
     pollUpdate();
-  }catch(e){ if(log) log.textContent += String(e)+'\\n'; }
+  }catch(e){ runStop(); if(log) log.textContent += String(e)+'\\n'; }
 }
 async function pollUpdate(){
   if(updatePolling) return; updatePolling=true;
@@ -1659,9 +1676,10 @@ async function pollUpdate(){
   const tick=async()=>{
     try{
       const r=await fetch('./api/update-status'); const s=await r.json();
+      if(s.elapsed!=null) runSince=Date.now()-s.elapsed*1000;   // the server's count, not this page's
       if(log){ log.textContent=(s.log||[]).join('\\n'); log.scrollTop=log.scrollHeight; }
       if(s.done){
-        updatePolling=false;
+        updatePolling=false; runStop(s.elapsed||0);
         const short=(s.storage||[]).length>0;
         runTitle(short ? 'Not enough storage — nothing was installed'
                        : (s.ok ? 'Update finished' : 'Update finished with a problem'));

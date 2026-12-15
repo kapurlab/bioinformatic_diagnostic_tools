@@ -112,6 +112,7 @@ _solve_env_for() {
 check_pins() {
   local conda; conda="$(detect_conda)" || die "conda/mamba not found."
   CONDA_BIN="${conda}"
+  conda_use_libmamba "${conda}"
   local failures=0 checked=0
   local tool specs plat spec pkg ver pyver
   for tool in $(targets); do
@@ -131,9 +132,9 @@ check_pins() {
       local logf="${BDTOOLS_HOME}/logs/${tool}-pins-${plat}.log"
       mkdir -p "$(dirname "${logf}")"
       _solve_env_for "${plat}"
-      if "${SOLVE_ENV[@]}" "${conda}" create --dry-run -y -n "bdtools-pincheck-$$" \
+      if conda_logged "${logf}" "${SOLVE_ENV[@]}" "${conda}" create --dry-run -y -n "bdtools-pincheck-$$" \
            --platform "${plat}" -c conda-forge -c bioconda \
-           "${pyver}" "${want[@]}" > "${logf}" 2>&1; then
+           "${pyver}" "${want[@]}"; then
         ok "  ${plat}: installable"
       else
         failures=$((failures + 1))
@@ -141,7 +142,7 @@ check_pins() {
         case "$(conda_failure_kind "${logf}")" in
           conflict|unavailable) warn "  ${plat}: NOT installable";;
           *) warn "  ${plat}: could not be checked — conda stopped before solving"
-             why="$(conda_error_line "${logf}")";;
+             why="$(conda_stop_line "${logf}")";;
         esac
         [[ -n "${why}" ]] && info "      ${why}"
         info "      full output: ${logf}"
@@ -236,16 +237,18 @@ _want_version() {
 # version in half the building.
 _unavailable_platforms() {  # _unavailable_platforms <tool> <pyver> <spec>...
   local tool="$1" pyver="$2"; shift 2
-  local plat bad=() logf
+  local plat bad=() logf rc
   for plat in ${PLATFORMS//,/ }; do
     logf="${BDTOOLS_HOME}/logs/${tool}-gate-${plat}.log"
     mkdir -p "$(dirname "${logf}")"
     _solve_env_for "${plat}"
-    if ! conda_logged "${logf}" "${SOLVE_ENV[@]}" "${CONDA_BIN}" create --dry-run -y \
+    rc=0
+    conda_logged "${logf}" "${SOLVE_ENV[@]}" "${CONDA_BIN}" create --dry-run -y \
           -n "bdtools-gate-$$" --platform "${plat}" -c conda-forge -c bioconda \
-          "${pyver}" "$@"; then
-      bad+=("${plat}")
-    fi
+          "${pyver}" "$@" || rc=$?
+    [[ ${rc} -eq 0 ]] || bad+=("${plat}")
+    # Out of time proves nothing and stops the update: no point timing out twice more.
+    [[ ${rc} -ne 124 ]] || break
   done
   # :- for the same bash 3.2 reason: an empty `bad` is the all-clear, not an error.
   printf '%s' "${bad[*]:-}"
@@ -275,6 +278,35 @@ _tool_pyver() {
   printf '%s' "${v:-python=3.10}"
 }
 
+# Can SPECS go into this env? The request that was answered is left in
+# SOLVE_SPECS, for the install to repeat word for word.
+#
+# Asked the short way first (just the packages that move), which takes seconds in
+# most envs. In a large one it can search for hours: the solver may keep or move
+# every other package and tries combinations of them. Naming what the tool's env
+# was built from as well settles those first. amr_plus_gui's env, linux-64,
+# ncbi-amrfinderplus 4.2.7 -> 4.2.22, six orderings: the short request finished 2
+# of 6 in under two minutes, the full one 6 of 6 in 8-12 s with the same answer
+# plus a newer seqkit. It can move such extras, so it is the second try, not the
+# first. KEEP is what tools.yml pins and this run leaves alone, as installed.
+SOLVE_SPECS=()
+KEEP=()
+_solve_in_env() {   # TOOL LOG CONDA ENVDIR SPEC...
+  local tool="$1" logf="$2" conda="$3" envdir="$4" rc=0 s t0=${SECONDS}; shift 4
+  local first="${BDTOOLS_SOLVE_FIRST_SECS:-180}"
+  SOLVE_SPECS=("$@")
+  SOLVE_LIMIT="${first}" conda_logged "${logf}" "${conda}" install --dry-run -y -p "${envdir}" \
+      -c conda-forge -c bioconda "${SOLVE_SPECS[@]}" || rc=$?
+  [[ ${rc} -eq 124 ]] || return ${rc}
+  info "  no answer after $(elapsed_since "${t0}"); asking again with the rest of ${tool}'s packages named, which narrows the search…"
+  SOLVE_SPECS+=(${KEEP[@]+"${KEEP[@]}"})
+  while IFS= read -r s; do [[ -n "${s}" ]] && SOLVE_SPECS+=("${s}"); done < <(
+    "${PYBIN}" "${KT_BIN_DIR}/lib/env_spec.py" "${tool}" --env "${envdir}" --field asked \
+        --except "$(IFS=,; echo "${SOLVE_SPECS[*]}")" 2>/dev/null || true)
+  conda_logged "${logf}" "${conda}" install --dry-run -y -p "${envdir}" \
+      -c conda-forge -c bioconda "${SOLVE_SPECS[@]}"
+}
+
 update_one_tool() {
   local tool="$1" pkg channel installed latest pinned env
   # Same gate as `bdtools update`: conda installing into a live env is smaller than
@@ -295,6 +327,7 @@ update_one_tool() {
   # jointly satisfiable is rejected one member at a time.
   local hold reason
   local catchup
+  KEEP=()
   while IFS="${REC_SEP}" read -r pkg channel installed latest pinned env hold reason catchup; do
     [[ -n "${pkg}" ]] || continue
     any=1
@@ -304,7 +337,10 @@ update_one_tool() {
     # pin_target). The newest is the next run's question, once the env is on it.
     [[ -n "${catchup}" ]] && want="${catchup}"
     if [[ -n "${TO}" ]]; then
-      [[ "${TO%%=*}" == "${pkg}" ]] || continue
+      if [[ "${TO%%=*}" != "${pkg}" ]]; then
+        [[ -z "${installed}" ]] || KEEP+=("${pkg}=${installed}")
+        continue
+      fi
       want="${TO#*=}"
     elif [[ "${hold}" == "held" ]]; then
       # Held: a newer release exists but this env cannot take it — either declared
@@ -313,6 +349,7 @@ update_one_tool() {
       # recorded reason distinguishes the two, so this no longer sends someone to
       # tools.yml to look for an explanation that was never written there.
       # --to overrides, to try a version by hand.
+      [[ -z "${installed}" ]] || KEEP+=("${pkg}=${installed}")
       ok "${tool}/${pkg} held at ${installed} (newer: ${latest:-?})"
       info "    ${reason:-this env cannot take it; see tools.yml}"
       continue
@@ -335,6 +372,7 @@ update_one_tool() {
       continue
     fi
     if [[ "${want}" == "${installed}" ]]; then
+      KEEP+=("${pkg}=${installed}")
       ok "${tool}/${pkg} is already ${installed}"
       # Deliberately NOT rewriting the pin to match what happens to be installed.
       # A pin is a cross-platform decision; mirroring local reality made this
@@ -366,6 +404,7 @@ update_one_tool() {
   local conda; conda="$(conda_for_env "${envdir}")" || {
     FAILED+=("${tool}: conda not found — declare the site's CONDA_BASE in sites/site.conf"); return 0; }
   CONDA_BIN="${conda}"
+  conda_use_libmamba "${conda}"
   say_conda "${conda}"
 
   # Solve before installing. An unsatisfiable set is the normal outcome for an
@@ -381,8 +420,7 @@ update_one_tool() {
   mkdir -p "$(dirname "${solvelog}")"
   info "  checking whether these versions can coexist in this env…"
   t_step=${SECONDS}
-  if ! conda_logged "${solvelog}" "${conda}" install --dry-run -y -p "${envdir}" \
-        -c conda-forge -c bioconda "${specs[@]}"; then
+  if ! _solve_in_env "${tool}" "${solvelog}" "${conda}" "${envdir}" "${specs[@]}"; then
     # Only a solve that ran and said no is evidence about this env. A pin in
     # conda's own settings, or package lists it could not download, stop conda
     # before it asks the env anything: say which, and remember nothing (see
@@ -521,7 +559,7 @@ PYREC
   local _irc=0
   info "  installing…"
   t_step=${SECONDS}
-  _conda_install_set "${conda}" "${envdir}" "${specs[@]}" || _irc=$?
+  _conda_install_set "${conda}" "${envdir}" "${SOLVE_SPECS[@]}" || _irc=$?
   env_config_restore "${tool}" "${envdir}"
   # It installed, but not for everyone: the Ames 3.37 update (common.sh,
   # env_access_settle). The run must not end "Done" over a tool only its
@@ -590,11 +628,14 @@ _pin_env_subdir() {   # ENVDIR
 # same index makes the install's solve the one the dry run just approved, and on
 # shared storage the fetch is a real part of each solve's cost. conda only —
 # mamba's flags differ across its major versions, so it fetches as before.
+# The same PYTHONHASHSEED as the dry run, for the same order and so the same
+# answer (conda_logged).
 _conda_install_set() {
   local conda="$1" envdir="$2" cache=(); shift 2
   _pin_env_subdir "${envdir}"
   [[ "$(basename "${conda}")" == conda ]] && cache=(--use-index-cache)
-  run "${conda}" install -y -p "${envdir}" ${cache[@]+"${cache[@]}"} -c conda-forge -c bioconda "$@"
+  PYTHONHASHSEED="${PYTHONHASHSEED:-0}" \
+    run "${conda}" install -y -p "${envdir}" ${cache[@]+"${cache[@]}"} -c conda-forge -c bioconda "$@"
 }
 
 # Rewrite one entry of a tool's `packages:` list in tools.yml, leaving the others

@@ -101,6 +101,7 @@ complete_one() {   # complete_one TOOL SWEEP(0|1)
   # The site's conda, else the one that built this env, else any (common.sh).
   local conda; conda="$(conda_for_env "${envdir}")" || {
     FAILED+=("${tool}: conda/mamba not found — declare the site's CONDA_BASE in sites/site.conf"); return 0; }
+  conda_use_libmamba "${conda}"
   say_conda "${conda}"
   local t_tool=${SECONDS} t_step
 
@@ -118,7 +119,7 @@ complete_one() {   # complete_one TOOL SWEEP(0|1)
   mkdir -p "$(dirname "${solvelog}")" 2>/dev/null || solvelog="/tmp/${tool}-complete-env-solve.log"
   info "  solving with every installed package frozen…"
   t_step=${SECONDS}
-  if ! "${conda}" install --dry-run -y -p "${envdir}" --freeze-installed "${ch[@]}" "${missing[@]}" > "${solvelog}" 2>&1; then
+  if ! conda_logged "${solvelog}" "${conda}" install --dry-run -y -p "${envdir}" --freeze-installed "${ch[@]}" "${missing[@]}"; then
     # Conda stopped before solving (a pin in its settings, package lists it could
     # not download): the env was never asked, so say why and record nothing —
     # a refusal recorded here hides the button until the spec changes.
@@ -168,7 +169,9 @@ complete_one() {   # complete_one TOOL SWEEP(0|1)
   local _irc=0
   info "  installing…"
   t_step=${SECONDS}
-  run "${conda}" install -y -p "${envdir}" ${cache[@]+"${cache[@]}"} --freeze-installed "${ch[@]}" "${missing[@]}" || _irc=$?
+  # The dry run's own order (conda_logged), so this solve is the one it finished.
+  PYTHONHASHSEED="${PYTHONHASHSEED:-0}" \
+    run "${conda}" install -y -p "${envdir}" ${cache[@]+"${cache[@]}"} --freeze-installed "${ch[@]}" "${missing[@]}" || _irc=$?
   env_config_restore "${tool}" "${envdir}"
   if [[ -n "${ENV_ACCESS_PROBLEM}" ]]; then   # see update-packages.sh
     FAILED+=("${tool}: ${ENV_ACCESS_PROBLEM} — repair: bin/bdtools access ${tool} --fix")

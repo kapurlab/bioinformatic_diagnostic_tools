@@ -158,6 +158,51 @@ class ReadingTheLog(unittest.TestCase):
             self.assertIn("SUMMARY=irma_gui: conda stopped before solving — critical libmamba Could not open lockfile",
                           out.stdout + out.stderr)
 
+    def test_a_conda_that_dies_without_a_word_still_leaves_a_reason(self):
+        # Ames, 2026-12-15: the summary still read "conda stopped before
+        # solving" with nothing after it, so the log itself was empty. A
+        # process the kernel kills for memory prints nothing; its exit status
+        # is the only witness, and the log now keeps it.
+        with tempfile.TemporaryDirectory() as tmp:
+            killed = Path(tmp) / "conda-killed"
+            killed.write_text("#!/bin/sh\nkill -9 $$\n")
+            silent = Path(tmp) / "conda-silent"
+            silent.write_text("#!/bin/sh\nexit 3\n")
+            talker = Path(tmp) / "conda-ok"
+            talker.write_text("#!/bin/sh\necho solved\n")
+            for f in (killed, silent, talker):
+                f.chmod(0o755)
+            log = Path(tmp) / "solve.log"
+
+            out = sh(f'rc=0; conda_logged "{log}" "{killed}" install || rc=$?; '
+                     f'echo "RC=$rc"; conda_failure_kind "{log}"; conda_stop_line "{log}"',
+                     SLURM_MEM_PER_NODE="8192")
+            self.assertIn("RC=137", out.stdout, out.stderr)
+            lines = out.stdout.splitlines()
+            self.assertEqual(lines[1], "other", "a kill proves nothing about the env")
+            self.assertIn("killed (signal 9)", lines[2])
+            self.assertIn("ran out of memory; this session may use 8 GB", lines[2])
+
+            out = sh(f'explain_conda_stop irma_gui other "{log}" conda /env; '
+                     'printf "\\nSUMMARY=%s" "$CONDA_STOP_SUMMARY"')
+            self.assertIn("SUMMARY=irma_gui: conda stopped before solving — bdtools: conda was killed",
+                          out.stdout + out.stderr)
+
+            out = sh(f'rc=0; conda_logged "{log}" "{silent}" install || rc=$?; '
+                     f'echo "RC=$rc"; conda_stop_line "{log}"')
+            self.assertIn("RC=3", out.stdout)
+            self.assertIn("conda ended with exit code 3", out.stdout)
+
+            out = sh(f'conda_logged "{log}" "{talker}" install && cat "{log}"')
+            self.assertEqual(out.returncode, 0, out.stderr)
+            self.assertEqual(out.stdout.strip(), "solved", "a success is left as conda wrote it")
+
+    def test_update_packages_runs_its_solves_through_conda_logged(self):
+        for fn in ("update_one_tool", "_unavailable_platforms"):
+            body = _fn(fn)
+            self.assertIn("conda_logged", body, fn)
+            self.assertNotIn('> "${solvelog}" 2>&1', body, fn)
+
     def test_the_blocking_pin_is_read_from_the_log(self):
         with tempfile.TemporaryDirectory() as tmp:
             f = self.logfile(tmp, PIN_LOG)

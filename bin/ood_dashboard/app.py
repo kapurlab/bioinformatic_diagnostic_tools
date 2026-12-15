@@ -261,6 +261,8 @@ class Suite:
                         "packages": [
                             {"name": p["package"], "installed": p["installed"],
                              "latest": p["latest"],
+                             # Behind its pin, the update goes to the pin.
+                             "pin_target": p.get("pin_target", ""),
                              "update_available": p["update_available"],
                              "held": p.get("held", False),
                              "held_reason": p.get("held_reason", ""),

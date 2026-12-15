@@ -120,6 +120,7 @@ class Suite:
                 "packages": [
                     {"name": p["package"], "installed": p["installed"],
                      "latest": p["latest"], "update_available": p["update_available"],
+                     "pin_target": p.get("pin_target", ""),
                      "held": p.get("held", False),
                      "held_reason": p.get("held_reason", ""),
                      "held_fix": p.get("held_fix", ""),
@@ -1135,8 +1136,12 @@ function versionBlock(t){
     // reason (and the remedy, when there is one) rather than pointing vaguely at
     // tools.yml — which was the wrong answer whenever the hold came from a solve
     // that was tried on this machine.
+    // Behind its pin, the update goes to the pin (packages.py pin_target), so
+    // the arrow names the pin, as the banner does.
     const up = p.update_available
-      ? `<span class="vnew" title="newest on the channel: ${esc(p.latest)}">↑${esc(p.latest)}</span>`
+      ? (p.pin_target
+          ? `<span class="vnew" title="the version tools.yml pins; the newest on the channel is ${esc(p.latest)}">↑${esc(p.pin_target)}</span>`
+          : `<span class="vnew" title="newest on the channel: ${esc(p.latest)}">↑${esc(p.latest)}</span>`)
       : (p.held && p.latest && p.latest !== p.installed
           ? `<span class="vheld" title="${esc(heldTitle(p))}">held (${esc(p.latest)})</span>`
           : '');
@@ -1156,7 +1161,7 @@ function versionBlock(t){
     const drift = rel === 'ahead'
       ? `<span class="vdrift" title="tools.yml pins ${esc(p.pinned)}; this environment has the newer ${esc(p.installed)}, usually from a package update made on this machine whose pin never reached the shared tools.yml. To keep ${esc(p.installed)}: change the pin in the shared tools.yml, push, then run bin/bdtools pull here. To go back to ${esc(p.pinned)}: bin/bdtools update-packages ${esc(t.name)} --to ${esc(p.name)}=${esc(p.pinned)}">ahead of pin ${esc(p.pinned)}</span>`
       : rel
-        ? `<span class="vdrift" title="tools.yml pins ${esc(p.pinned)}; this environment has ${esc(p.installed)}. Results here are not from the version this site validated. Rebuild the env to get the pin: bin/bdtools install ${esc(t.name)} --fresh">${rel === 'behind' ? 'behind pin' : '≠ pinned'} ${esc(p.pinned)}</span>`
+        ? `<span class="vdrift" title="tools.yml pins ${esc(p.pinned)}; this environment has ${esc(p.installed)}. Results here are not from the version this site validated. ${p.pin_target ? `Update conda packages moves it to ${esc(p.pin_target)}.` : `Rebuild the env to get the pin: bin/bdtools install ${esc(t.name)} --fresh`}">${rel === 'behind' ? 'behind pin' : '≠ pinned'} ${esc(p.pinned)}</span>`
         : '';
     bits.push(`${esc(p.name)} ${esc(p.installed)}${up}${drift}`);
   }

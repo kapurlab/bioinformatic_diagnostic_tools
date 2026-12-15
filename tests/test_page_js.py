@@ -451,6 +451,19 @@ class CardVersionTests(unittest.TestCase):
         self.assertIn("behind pin 3.35", html)
         self.assertIn("bin/bdtools install vsnp_gui --fresh", html)
 
+    def test_an_env_behind_its_pin_is_offered_the_pin_on_the_card(self):
+        # Ames HPC, 2026-12-15: the card read "irma 1.3.5 ↑1.5.1 behind pin
+        # 1.4.0". The update now goes to the pin, and the card says so.
+        html = self.render(
+            "{name:'irma_gui',installed:true,version:'v0.2.2',packages:[{name:'irma',"
+            "installed:'1.3.5',latest:'1.5.1',pin_target:'1.4.0',update_available:true,"
+            "held:false,pinned:'1.4.0',pin_drift:true,pin_relation:'behind'}]}")
+        self.assertIn("↑1.4.0", html)
+        self.assertNotIn("↑1.5.1", html)
+        self.assertIn("behind pin 1.4.0", html)
+        self.assertIn("Update conda packages moves it to 1.4.0", html)
+        self.assertNotIn("--fresh", html)
+
     def test_a_backend_without_the_direction_keeps_the_old_badge(self):
         html = self.render(
             "{name:'vsnp_gui',installed:true,version:'v0.4.36',packages:[{name:'vsnp3',"

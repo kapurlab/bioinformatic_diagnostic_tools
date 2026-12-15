@@ -569,7 +569,13 @@ done""")
             stub.write_text('#!/bin/sh\ncase "$*" in *osx-arm64*) exit 1;; esac\n'
                             'exit 0\n')
             stub.chmod(0o755)
-            fns = self._fn("_solve_env_for") + self._fn("_unavailable_platforms")
+            # The gate's solves run through common.sh's conda_logged.
+            common = (Path(__file__).resolve().parents[1] / "bin/lib/common.sh").read_text()
+            helpers = "".join(
+                common[common.index(f"\n{n}() {{") + 1:
+                       common.index("\n}\n", common.index(f"\n{n}() {{") + 1) + 3]
+                for n in ("session_memory_limit", "conda_exit_note", "conda_logged"))
+            fns = helpers + self._fn("_solve_env_for") + self._fn("_unavailable_platforms")
             call = '\n_unavailable_platforms t python=3.13 irma=1.4.0'
             env = {"BDTOOLS_HOME": tmp, "CONDA_BIN": str(stub),
                    "PLATFORMS": "linux-64,osx-64,osx-arm64"}
@@ -847,14 +853,14 @@ done < <(records_for vsnp_gui)
         self.assertEqual(got("2.16.0", "2.18.0", "2.17.0"), "2.18.0")  # present: newest
         self.assertEqual(got("", "2.18.0", ""), "2.18.0")          # missing, nothing pinned
 
-    def _report(self, unsat=None):
+    def _report(self, unsat=None, files=None, newest=None):
         with tempfile.TemporaryDirectory() as tmp:
             meta = Path(tmp) / "conda-meta"
             meta.mkdir()
-            for f in ("vsnp3-3.37-pyhdfd78af_0.json", "snp-dists-1.2.0-h577a1d6_0.json",
-                      "sra-tools-3.4.1-h4304569_0.json", "mafft-7.526-h4bc722e_0.json"):
+            for f in files or ("vsnp3-3.37-pyhdfd78af_0.json", "snp-dists-1.2.0-h577a1d6_0.json",
+                               "sra-tools-3.4.1-h4304569_0.json", "mafft-7.526-h4bc722e_0.json"):
                 (meta / f).write_text("{}")
-            newest = {"blast": "2.18.0"}
+            newest = newest or {"blast": "2.18.0"}
             with mock.patch.object(PKG, "env_dir_for", return_value=tmp), \
                  mock.patch.object(PKG, "latest_version",
                                    side_effect=lambda ch, name, **k: newest.get(name, "")), \
@@ -882,6 +888,43 @@ done < <(records_for vsnp_gui)
         # The banner names the pin as the target, not the newest release.
         self.assertEqual(banner["blast"]["installed"], "—")
         self.assertEqual(banner["blast"]["latest"], pin)
+
+    def _vsnp_pin(self, name):
+        specs = PKG.declared(PKG.manifest.parse(PKG.MANIFEST)[1])
+        return dict((n, v) for _, n, v in specs["vsnp_gui"])[name], specs
+
+    def test_an_env_behind_its_pin_is_offered_the_pin_not_the_newest(self):
+        # Ames HPC, 2026-12-15: IRMA 1.3.5 under a 1.4.0 pin was offered 1.5.1,
+        # the version SciComp's identical env had refused, on every visit.
+        pin, _ = self._vsnp_pin("mafft")
+        files = ("vsnp3-3.37-pyhdfd78af_0.json", "snp-dists-1.2.0-h577a1d6_0.json",
+                 "sra-tools-3.4.1-h4304569_0.json", "mafft-7.400-h4bc722e_0.json")
+        recs, banner = self._report(files=files, newest={"mafft": "9.999", "blast": "2.18.0"})
+        mafft = recs["mafft"]
+        self.assertEqual(mafft["pin_relation"], "behind")
+        self.assertTrue(mafft["update_available"])
+        self.assertEqual(mafft["pin_target"], pin)
+        self.assertIn(pin, mafft["status"])
+        self.assertEqual(banner["mafft"]["latest"], pin, "the banner names the pin as the target")
+        self.assertEqual(banner["mafft"]["installed"], "7.400")
+        # On the pin, the newest is offered as before.
+        recs, banner = self._report(newest={"mafft": "9.999", "blast": "2.18.0"})
+        self.assertEqual(recs["mafft"]["pin_target"], "")
+        self.assertEqual(banner["mafft"]["latest"], "9.999")
+
+    def test_a_pin_this_env_cannot_take_is_not_the_catch_up_target(self):
+        pin, specs = self._vsnp_pin("mafft")
+        unsat = {"vsnp_gui/mafft": {"version": pin, "reason": "conflicts with this environment",
+                                    "pins": PKG.pins_for("vsnp_gui", specs), "gate": PKG.GATE_VERSION}}
+        files = ("vsnp3-3.37-pyhdfd78af_0.json", "snp-dists-1.2.0-h577a1d6_0.json",
+                 "sra-tools-3.4.1-h4304569_0.json", "mafft-7.400-h4bc722e_0.json")
+        recs, _ = self._report(unsat, files=files, newest={"mafft": pin, "blast": "2.18.0"})
+        self.assertEqual(recs["mafft"]["pin_target"], "")
+        self.assertFalse(recs["mafft"]["update_available"], "the pin was tried here and refused")
+
+    def test_update_packages_moves_a_behind_env_to_the_pin(self):
+        self.assertIn('rec.get("pin_target") or ""', self._fn("records_for"))
+        self.assertIn('[[ -n "${catchup}" ]] && want="${catchup}"', self.script)
 
     def test_a_missing_package_this_machine_cannot_take_is_not_offered_again(self):
         pin = dict((n, v) for _, n, v in PKG.declared(PKG.manifest.parse(PKG.MANIFEST)[1])["vsnp_gui"])["blast"]

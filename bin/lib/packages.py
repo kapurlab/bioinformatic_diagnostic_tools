@@ -514,6 +514,7 @@ def report(tools=None, use_network=True):
                 tried = {}
             blocked_version = tried.get("version", "")
             missing_target = ""
+            pin_target = ""
             newer = is_newer(latest, inst) if inst else False
             # Why it is held, and what (if anything) would change that. Carried on
             # the record rather than left in the CLI's log, because the dashboard
@@ -542,6 +543,20 @@ def report(tools=None, use_network=True):
                 else:
                     status = (f"missing from the env: add {missing_target}"
                               if missing_target else "declared but missing from the env")
+            elif (pin_relation(inst, pinned) == "behind" and pinned != blocked_version
+                  and not is_held):
+                # Behind its pin: the env was built before the pin moved. The
+                # way back into step with the rest of the lab is the pin, not the
+                # newest release: it is the version every other install runs, it
+                # was checked on every platform when it was pinned (so the
+                # update skips the cross-platform solves), and the newest may be
+                # one another site has already shown this env cannot take. Ames
+                # HPC, 2026-12-15: IRMA 1.3.5 under a 1.4.0 pin was offered
+                # 1.5.1, the version SciComp's identical env had refused, and
+                # the offer came back after every try. The newest is offered
+                # once the env is on the pin.
+                pin_target = pinned
+                status = f"behind the pin: {pinned} available"
             elif newer and latest and latest == blocked_version:
                 status = (f"held at {inst} (newer: {latest} was tried here and "
                           f"cannot be installed)")
@@ -585,10 +600,12 @@ def report(tools=None, use_network=True):
                 "installed": inst,
                 "latest": latest,
                 # A missing package is an update too: the same button adds it.
-                "update_available": bool(newer or missing_target),
+                "update_available": bool(newer or missing_target or pin_target),
                 # What that button would install when the package is absent
                 # (the pin), "" when it is present or cannot be added here.
                 "missing_target": missing_target,
+                # What it would install when the env is behind its pin: the pin.
+                "pin_target": pin_target,
                 "held": is_held,
                 "held_reason": held_reason,
                 "held_fix": held_fix,

@@ -1537,6 +1537,66 @@ conda_stop_line() {   # LOG
   printf '%s' "${line}"
 }
 
+# The memory this session may use, "64 GB", or "" when nothing says. A Slurm
+# job's own figure first, then the cgroup the process runs in.
+session_memory_limit() {
+  local mb="${SLURM_MEM_PER_NODE:-}"
+  if [[ -z "${mb}" && "${SLURM_MEM_PER_CPU:-}" =~ ^[0-9]+$ && "${SLURM_CPUS_ON_NODE:-}" =~ ^[0-9]+$ ]]; then
+    mb=$(( SLURM_MEM_PER_CPU * SLURM_CPUS_ON_NODE ))
+  fi
+  if [[ "${mb}" =~ ^[0-9]+$ && "${mb}" -gt 0 ]]; then
+    printf '%s GB' "$(( (mb + 512) / 1024 ))"; return 0
+  fi
+  local cg v f
+  cg="$(awk -F: '$1 == "0" { print $3; exit }' /proc/self/cgroup 2>/dev/null || true)"
+  for f in "/sys/fs/cgroup${cg}/memory.max" /sys/fs/cgroup/memory.max \
+           /sys/fs/cgroup/memory/memory.limit_in_bytes; do
+    [[ -r "${f}" ]] || continue
+    v="$(cat "${f}" 2>/dev/null || true)"
+    # cgroup v1 writes "no limit" as a number near 2^63.
+    if [[ "${v}" =~ ^[0-9]+$ && ${#v} -lt 16 ]]; then
+      printf '%s GB' "$(( v / 1073741824 ))"; return 0
+    fi
+  done
+  return 0
+}
+
+# One line on how a conda command ended, for an exit that left no reason in
+# its log. 128+N is signal N: 9 is the kernel's out-of-memory kill, and a
+# process killed that way prints nothing.
+conda_exit_note() {   # RC
+  local rc="$1" sig lim
+  if [[ "${rc}" -gt 128 ]]; then
+    sig=$(( rc - 128 ))
+    case "${sig}" in
+      9)  lim="$(session_memory_limit)"
+          printf 'conda was killed (signal 9) before it finished — most often it ran out of memory%s' \
+                 "${lim:+; this session may use ${lim}}";;
+      15) printf 'conda was stopped (signal 15) before it finished';;
+      11) printf 'conda crashed (signal 11) before it finished';;
+      6)  printf 'conda aborted (signal 6) before it finished';;
+      *)  printf 'conda was stopped by signal %s before it finished' "${sig}";;
+    esac
+  else
+    printf 'conda ended with exit code %s' "${rc}"
+  fi
+}
+
+# Run a conda command with everything it prints in LOG. On failure the log
+# gains a last line saying how it ended (conda_exit_note), so a conda that dies
+# without a word — the Ames HPC update of 2026-12-15 ended "conda stopped before
+# solving" with an empty log — still leaves a reason that conda_stop_line
+# quotes. Python output unbuffered, so what conda had printed reaches the log
+# even when it is killed. Returns conda's own status.
+conda_logged() {   # LOG CMD...
+  local logf="$1" rc=0; shift
+  PYTHONUNBUFFERED=1 "$@" > "${logf}" 2>&1 || rc=$?
+  if [[ ${rc} -ne 0 ]]; then
+    printf '\nbdtools: %s\n' "$(conda_exit_note "${rc}")" >> "${logf}" 2>/dev/null || true
+  fi
+  return ${rc}
+}
+
 # LOG -> pin | unavailable | conflict | fetch | other
 #   pin          a pinned spec in conda's settings blocks the request (not the env)
 #   unavailable  the build does not exist for this platform      (evidence)

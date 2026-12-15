@@ -196,7 +196,7 @@ CHANGED=0
 # install". The unit separator is not whitespace, so empty fields stay put.
 REC_SEP=$'\037'
 
-records_for() {  # records_for <tool> -> pkg channel installed latest pinned env held reason, REC_SEP between
+records_for() {  # records_for <tool> -> pkg channel installed latest pinned env held reason pin_target, REC_SEP between
   "${PYBIN}" - "${PKG_PY}" "$1" <<'PY'
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("bdtools_packages", sys.argv[1])
@@ -208,7 +208,8 @@ for rec in mod.report([sys.argv[2]]):
     reason = " ".join((rec.get("held_reason") or "").split())
     print("\x1f".join([rec["package"], rec["channel"], rec["installed"],
                         rec["latest"], rec["pinned"], rec["env"],
-                        "held" if rec.get("held") else "", reason]))
+                        "held" if rec.get("held") else "", reason,
+                        rec.get("pin_target") or ""]))
 PY
 }
 
@@ -240,9 +241,9 @@ _unavailable_platforms() {  # _unavailable_platforms <tool> <pyver> <spec>...
     logf="${BDTOOLS_HOME}/logs/${tool}-gate-${plat}.log"
     mkdir -p "$(dirname "${logf}")"
     _solve_env_for "${plat}"
-    if ! "${SOLVE_ENV[@]}" "${CONDA_BIN}" create --dry-run -y -n "bdtools-gate-$$" \
-          --platform "${plat}" -c conda-forge -c bioconda "${pyver}" "$@" \
-          > "${logf}" 2>&1; then
+    if ! conda_logged "${logf}" "${SOLVE_ENV[@]}" "${CONDA_BIN}" create --dry-run -y \
+          -n "bdtools-gate-$$" --platform "${plat}" -c conda-forge -c bioconda \
+          "${pyver}" "$@"; then
       bad+=("${plat}")
     fi
   done
@@ -293,11 +294,15 @@ update_one_tool() {
   # env: each solve sees the others at their OLD versions, so a set that is only
   # jointly satisfiable is rejected one member at a time.
   local hold reason
-  while IFS="${REC_SEP}" read -r pkg channel installed latest pinned env hold reason; do
+  local catchup
+  while IFS="${REC_SEP}" read -r pkg channel installed latest pinned env hold reason catchup; do
     [[ -n "${pkg}" ]] || continue
     any=1
     [[ -n "${env}" ]] && envdir="${env}"
     local want; want="$(_want_version "${installed}" "${latest}" "${pinned}")"
+    # Behind its pin: the pin first, as the dashboard offers it (packages.py
+    # pin_target). The newest is the next run's question, once the env is on it.
+    [[ -n "${catchup}" ]] && want="${catchup}"
     if [[ -n "${TO}" ]]; then
       [[ "${TO%%=*}" == "${pkg}" ]] || continue
       want="${TO#*=}"
@@ -376,8 +381,8 @@ update_one_tool() {
   mkdir -p "$(dirname "${solvelog}")"
   info "  checking whether these versions can coexist in this env…"
   t_step=${SECONDS}
-  if ! "${conda}" install --dry-run -y -p "${envdir}" \
-        -c conda-forge -c bioconda "${specs[@]}" > "${solvelog}" 2>&1; then
+  if ! conda_logged "${solvelog}" "${conda}" install --dry-run -y -p "${envdir}" \
+        -c conda-forge -c bioconda "${specs[@]}"; then
     # Only a solve that ran and said no is evidence about this env. A pin in
     # conda's own settings, or package lists it could not download, stop conda
     # before it asks the env anything: say which, and remember nothing (see

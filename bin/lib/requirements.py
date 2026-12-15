@@ -58,6 +58,11 @@ Database `kind`:
 is then a note (with `degrades` saying what stops working), while a path that IS
 set and unreadable stays a finding — that run drops the feature silently.
 
+`shared_list` names a site-wide list that can supply the database when this
+account's own setting does not (site_paths.shared_kraken_dbs): the tool then
+runs on the first one listed that the account can open, so that is what doctor
+grades.
+
 `default_under` is where a database lives when its config key was never written:
 a (root, relative-path) pair, resolved at check time by check.py against
 lib/site_paths.py. It is a PAIR rather than a path because a path here is only
@@ -117,6 +122,9 @@ REQUIREMENTS = {
              # below the real size and applies only to the DB bdtools installs.
              "min_bytes": {"hash.k2d": 4 * 1024 ** 3},
              "default_under": ("db_root", "kraken2/k2_standard_08gb"),
+             # A database the site shares is one this account can run on
+             # without setting anything (the tool picks the first that opens).
+             "shared_list": "kraken",
              "fix": "bin/bdtools setup-databases kraken"},
             {"label": "BLAST ref_prok_rep_genomes", "config_key": "blast_db",
              "kind": "file_prefix",

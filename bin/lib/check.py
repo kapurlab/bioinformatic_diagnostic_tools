@@ -2302,11 +2302,33 @@ def _check_db_inner(tool, db, env_bin=""):
 
 
 
+def _shared_kraken_db(db):
+    """The first database on the site's shared Kraken2 list this account can
+    read, or "": the one Kraken ID Parse and vSNP run on when the account has
+    set none that works."""
+    try:
+        import site_paths  # sibling module, stdlib-only
+        listed = site_paths.shared_kraken_dbs(str(Path(__file__).resolve().parents[2]))
+    except Exception:      # noqa: BLE001 — an extra place to look must never break doctor
+        return ""
+    for path in listed:
+        try:
+            if all(os.access(os.path.join(path, m), os.R_OK) for m in db["markers"]):
+                return path
+        except OSError:
+            continue
+    return ""
+
+
 def check_db(tool, db, env_bin=""):
     """(ok, detail) for one database requirement — see _check_db_inner. When the
     saved config value was judged foreign, the detail says so and names the
     repair, whatever the graded default turned out to be."""
     ok, detail = _check_db_inner(tool, db, env_bin)
+    if not ok and db.get("shared_list") == "kraken":
+        shared = _shared_kraken_db(db)
+        if shared:
+            return True, f"{shared} (on this site's shared list)"
     # Which copy answered. With a user root and a site root both in play, a line
     # that gives only the path cannot tell "the shared one" from "a stale one of
     # my own", and that is precisely the confusion worth preventing.

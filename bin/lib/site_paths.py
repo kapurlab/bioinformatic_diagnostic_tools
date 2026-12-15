@@ -41,6 +41,7 @@ ENV_DB_ROOT = "BDTOOLS_DB_ROOT"      # where a download is WRITTEN
 ENV_DB_ROOTS = "BDTOOLS_DB_ROOTS"    # every root a database is LOOKED FOR in
 ENV_TOOLS_ROOT = "BDTOOLS_TOOLS_ROOT"
 ENV_SITE_ROOT = "BDTOOLS_SITE_ROOT"
+ENV_KRAKEN_DB_LIST = "BDTOOLS_KRAKEN_DB_LIST"    # the site's shared Kraken2 database list
 ENV_HOME = "BDTOOLS_HOME"
 
 _SITE_FILE = "site.conf"
@@ -315,6 +316,44 @@ def site_root(repo_dir=None):
     return Path(val) if val else None
 
 
+def kraken_db_list(repo_dir=None):
+    """The file listing the Kraken2 databases this site shares, or None.
+
+    One folder per line, kept by the site's admins and read by every user of
+    Kraken ID Parse and vSNP. sites/site.conf may name it (KRAKEN_DB_LIST);
+    otherwise it sits under the site root, beside the shared vSNP reference
+    list. Read from what the DEPLOYMENT declares, never from one user's record:
+    a list only its admin could find would share nothing.
+
+    The last step, <root>/tools/<this checkout>, is how both tools find the site
+    when nothing declares a root, so the launcher and the tools agree. Both
+    derive the default themselves when they are started without the launcher
+    (their backend/app/kraken_databases.py): keep the two the same."""
+    env = os.environ.get(ENV_KRAKEN_DB_LIST, "").strip()
+    if env:
+        return Path(env)
+    val = (site_declared(repo_dir).get("KRAKEN_DB_LIST") or "").strip()
+    if val:
+        return Path(val)
+    root = site_root(repo_dir)
+    if root is None and repo_dir and Path(repo_dir).resolve().parent.name == "tools":
+        root = Path(repo_dir).resolve().parent.parent
+    if root is None:
+        return None
+    return Path(root) / "refs" / "kraken2" / "locations" / "kraken_databases.txt"
+
+
+def shared_kraken_dbs(repo_dir=None):
+    """The databases on that list, in order. [] when there is none to read."""
+    f = kraken_db_list(repo_dir)
+    try:
+        text = f.read_text(encoding="utf-8", errors="surrogateescape") if f else ""
+    except OSError:
+        return []
+    lines = (line.strip() for line in text.splitlines())
+    return [line.split(" #", 1)[0].rstrip() for line in lines if line and not line.startswith("#")]
+
+
 def tools_root(repo_dir=None) -> Path:
     """The directory that CONTAINS the tool checkouts, so a sibling is
     <tools_root>/<tool>. Lets one tool find another without assuming a layout."""
@@ -362,6 +401,9 @@ def as_env(repo_dir=None) -> dict:
     site = site_root(repo_dir)
     if site is not None:
         env[ENV_SITE_ROOT] = str(site)
+    kraken_list = kraken_db_list(repo_dir)
+    if kraken_list is not None:
+        env[ENV_KRAKEN_DB_LIST] = str(kraken_list)
     return env
 
 
@@ -378,5 +420,6 @@ if __name__ == "__main__":
         "db_root": str(db_root(repo)),
         "db_roots": [str(r) for r in db_roots(repo)],
         "shared_projects_root": str(shared) if shared else None,
+        "kraken_db_list": str(kraken_db_list(repo)) if kraken_db_list(repo) else None,
         "site_config": site_config(repo),
     }, indent=2))

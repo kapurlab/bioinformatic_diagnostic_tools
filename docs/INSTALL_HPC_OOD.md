@@ -563,6 +563,8 @@ $SITE_ROOT/
 │   ├── kraken2/k2_standard_08gb/          # Kraken2 index (hash.k2d etc.)
 │   └── blast/ref_prok_rep_genomes.*       # BLAST database files
 ├── refs/
+│   ├── kraken2/locations/
+│   │   └── kraken_databases.txt           # Kraken2 databases every user is offered
 │   └── vsnp3/
 │       ├── reference_options/             # vSNP reference sets
 │       └── vcf_db_folders/                # shared VCF databases (optional)
@@ -678,8 +680,24 @@ If your data is somewhere other than `$DATABASES_ROOT/kraken2/…` and
 - **Point the site configuration at it.** Set `DB_ROOT` in `sites/site.conf` to
   whatever directory holds your `kraken2/` and `blast/` subdirectories. This is a
   configuration change, nothing more.
-- **Let users select it.** In the tool, **Settings** → *Kraken2 DB* and *BLAST
-  DB*. Saved per user. Useful when different groups use different indexes.
+- **Let users select it.** In the tool, **Settings** → *Kraken2 databases* and
+  *BLAST databases*. Saved per user.
+
+**To offer Kraken2 databases to everyone, keep the shared list.** One text file,
+one database folder per line, anywhere on storage the compute nodes can read:
+
+```
+$SITE_ROOT/refs/kraken2/locations/kraken_databases.txt
+```
+
+Every user whose account can open a listed database sees it in Kraken ID Parse
+and in vSNP's *Run Kraken ID Parse* window without adding it, and the first one
+they can open is selected until they choose another. Edit the file by hand (lines
+starting with `#` are notes, and stay), or use **Add** in either tool with
+**Share it with everyone here** ticked; that box appears for accounts that can
+write the file, and the first Add creates it. A listed database an account cannot
+open is shown to that user as closed, with its owner and the command that opens
+it. To keep the file elsewhere, set `KRAKEN_DB_LIST` in `sites/site.conf`.
 
 If neither the site nor the user has set a path, the field is simply blank and the
 tool asks for one. It will not invent a path and then fail on it.
@@ -700,6 +718,7 @@ turns your `sites/site.conf` into these variables and hands them to every tool
 | `BDTOOLS_DB_ROOT` | `DB_ROOT`, else `$SITE_ROOT/databases` | reference-database lookups |
 | `BDTOOLS_SHARED_PROJECTS_ROOT` | `SHARED_PROJECTS_ROOT`, else `$SITE_ROOT/projects` | shared results listing — **but see the caveat below** |
 | `BDTOOLS_SITE_ROOT` | `SITE_ROOT` | tools keeping several trees under one root (vSNP) |
+| `BDTOOLS_KRAKEN_DB_LIST` | `KRAKEN_DB_LIST`, else `$SITE_ROOT/refs/kraken2/locations/kraken_databases.txt` | the Kraken2 databases offered to every user (Kraken ID Parse, vSNP) |
 | `BDTOOLS_TOOLS_ROOT` | `TOOLS_ROOT` | finding a sibling tool |
 
 **How complete this is, precisely.** Every **reference-database** path a tool needs

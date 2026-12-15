@@ -144,7 +144,48 @@ def test_launch_env_carries_both():
               env[SP.ENV_DB_ROOT] in env[SP.ENV_DB_ROOTS].split(os.pathsep))
 
 
+def test_shared_kraken_list():
+    print("the Kraken2 databases a site shares")
+    sys.path.insert(0, str(ROOT / "bin" / "lib"))
+    import check as DOCTOR
+    import requirements as REQ
+    spec = next(d for d in REQ.REQUIREMENTS["kraken_id_parse_gui"]["databases"]
+                if d["label"] == "Kraken2 DB")
+    clean = dict(BDTOOLS_KRAKEN_DB_LIST=None, BDTOOLS_SITE_ROOT=None, BDTOOLS_DB_ROOT=None,
+                 BDTOOLS_DB_ROOTS=None)
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp).resolve()
+        site, repo = tmp / "site", tmp / "site" / "tools" / "umbrella"
+        (repo / "sites").mkdir(parents=True)
+        default = site / "refs" / "kraken2" / "locations" / "kraken_databases.txt"
+        with Env(HOME=tmp / "home", BDTOOLS_HOME=tmp / "bd", XDG_CONFIG_HOME=tmp / "xdg", **clean):
+            check("a personal install has none, and exports nothing",
+                  SP.kraken_db_list(tmp) is None and SP.ENV_KRAKEN_DB_LIST not in SP.as_env(tmp))
+            check("a tree laid out as <root>/tools/<umbrella> is a site", SP.kraken_db_list(repo) == default)
+            (repo / "sites" / "site.conf").write_text(
+                f"SITE_ROOT={site}\nKRAKEN_DB_LIST=${{SITE_ROOT}}/elsewhere.txt\n")
+            check("site.conf can keep it elsewhere", SP.kraken_db_list(repo) == site / "elsewhere.txt")
+            check("and every tool is told where",
+                  SP.as_env(repo)[SP.ENV_KRAKEN_DB_LIST] == str(site / "elsewhere.txt"))
+
+            good = site / "dbs" / "k2"
+            good.mkdir(parents=True)
+            for name in spec["markers"]:
+                (good / name).write_bytes(b"x")
+            listing = site / "list.txt"
+            listing.write_text(f"# the lab's\n\n{site}/gone\n{good}   # a note\n")
+            with Env(BDTOOLS_KRAKEN_DB_LIST=listing):
+                check("notes and blank lines are not databases",
+                      SP.shared_kraken_dbs(repo) == [f"{site}/gone", str(good)])
+                ok, detail = DOCTOR.check_db("kraken_id_parse_gui", spec)
+                check("doctor passes an account that has set none, on the first one it can read",
+                      ok and detail.startswith(str(good)))
+            ok, _detail = DOCTOR.check_db("kraken_id_parse_gui", spec)
+            check("and without the list it still reports none", not ok)
+
+
 if __name__ == "__main__":
+    test_shared_kraken_list()
     test_order_and_dedup()
     test_a_broken_copy_does_not_hide_a_good_one()
     test_says_whose_copy_it_is()

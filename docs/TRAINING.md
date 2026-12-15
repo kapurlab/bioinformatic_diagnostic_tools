@@ -375,17 +375,28 @@ each index's current size and build date):
 **To add another index**, download and unpack it (its folder must contain
 `hash.k2d`, `opts.k2d` and `taxo.k2d` — Kraken2 reads all three), then either:
 
-- **in the GUI** — **Settings → Kraken2 databases**, paste the folder path (or
-  **Browse…**), click **+ Add**, then **Use this database** and **Save &
-  Refresh**; or
+- **in Kraken ID-Parse** — **Settings → Kraken2 databases**: click **Browse…**
+  and choose the folder, or paste its path and click **Add**. To make it the one
+  new runs use, click **Use** beside it, then **Save & Refresh**; or
+- **in vSNP** — in the **Run Kraken ID Parse** window, **Manage…** beside
+  **Kraken2 database** opens the same list, with the same **Browse…** and
+  **Add**; or
 - **from the umbrella repo** —
   ```bash
   python3 bin/lib/db_config.py kraken --kraken-db /path/to/kraken2/k2_pluspf
   ```
 
-Saved databases then appear in the **Kraken2 DB path** dropdown in the run panel,
-so switching index for a single run is one click — and the vSNP GUI reads the same
-list when it launches a Kraken run.
+A database added in either tool appears in both, so switching index for a single
+run is one click in the **Kraken2 DB path** dropdown (Kraken ID-Parse) or the
+**Kraken2 database** dropdown (vSNP). A folder that is not a Kraken2 database, or
+that your account cannot open, is refused with the reason.
+
+**On a shared server, look at the list first.** Databases under **Shared with
+everyone here** are kept by your site's admin: there is nothing to add, and the
+first one your account can open is already selected. One marked **cannot open** is
+closed to your account; under the dropdown, **How to open it** names the owner and
+the command to send them. An admin adding a database leaves **Share it with
+everyone here** ticked to put it on that list.
 
 ### The three run modes — the concept to learn here
 
@@ -687,8 +698,8 @@ Rather than discard the samples, clean them and try again. This is
 [Module 3](#module-3--kraken-id-parse-what-is-actually-in-this-sample)'s parse
 step, launched from inside vSNP so you never leave Step 1 — run it there first
 if you want to *see* what the contamination is before removing it. It needs
-Kraken ID-Parse and its Kraken2 database (Part A.2); without one the window
-says no database is configured.
+Kraken ID-Parse and a Kraken2 database (Part A.2); with no database to use, the
+window asks for one, and you can add it there.
 
 1. In **Step 1 Results**, find the sample's row. A sample flagged REVIEW or FAIL
    has a **Clean reads…** button beside its name. Click it. (For any other

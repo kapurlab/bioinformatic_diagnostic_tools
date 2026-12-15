@@ -73,3 +73,10 @@ OOD_VERSION=3.1
 # layout differs from ${SITE_ROOT}/projects and ${SITE_ROOT}/databases.
 #SHARED_PROJECTS_ROOT=${SITE_ROOT}/projects
 #DB_ROOT=${SITE_ROOT}/databases
+
+# ---- Kraken2 databases shared with every user (optional) ---------------------
+# A text file, one database folder per line. Every user who can read a listed
+# database is offered it in Kraken ID Parse and in vSNP without adding it. An
+# admin keeps it by hand or with Add in either tool. Set this only to keep the
+# file somewhere else; the default is created on the first Add.
+#KRAKEN_DB_LIST=${SITE_ROOT}/refs/kraken2/locations/kraken_databases.txt

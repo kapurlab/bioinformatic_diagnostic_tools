@@ -1585,7 +1585,7 @@ class CondaBaseListTests(unittest.TestCase):
 
     def _bash_list(self):
         src = (ROOT / "bin/lib/common.sh").read_text(encoding="utf-8")
-        body = src[src.index("detect_conda() {"):]
+        body = src[src.index("_find_conda() {"):]   # detect_conda's search
         loop = body[body.index("for b in"):body.index("; do")]
         return [e.replace("${HOME}", "~") for e in re.findall(r'"([^"]+)"', loop)]
 

@@ -562,9 +562,56 @@ env_creator_conda() {
 # The conda to change an existing env with: the site's, else the one that built
 # the env, else whatever detect_conda finds.
 conda_for_env() {
-  local site; site="$(site_conda_base 2>/dev/null || true)"
-  [[ -n "${site}" && -x "${site}/bin/conda" ]] && { echo "${site}/bin/conda"; return 0; }
-  env_creator_conda "$1" || detect_conda
+  local site c; site="$(site_conda_base 2>/dev/null || true)"
+  [[ -n "${site}" && -x "${site}/bin/conda" ]] && { conda_runnable "${site}/bin/conda"; return 0; }
+  c="$(env_creator_conda "$1")" && { conda_runnable "${c}"; return 0; }
+  detect_conda
+}
+
+# The python a conda script's first line names, or nothing (a binary, or a
+# `#!/usr/bin/env python` line, which finds its own). A path past the kernel's
+# limit is written as a shell line that execs it:
+#   #!/bin/sh
+#   '''exec' "/long/prefix/bin/python" "$0" "$@"
+_script_python() {   # SCRIPT
+  local l1="" l2=""
+  { IFS= read -r l1 || true; IFS= read -r l2 || true; } 2>/dev/null < "$1" || return 0
+  case "${l1}" in
+    '#!/bin/sh'*)
+      [[ "${l2}" == *exec*'"'*'"'* ]] || return 0
+      l2="${l2#*\"}"; printf '%s' "${l2%%\"*}";;
+    '#!'*)
+      l1="${l1#??}"; l1="${l1#"${l1%%[![:space:]]*}"}"; l1="${l1%%[[:space:]]*}"
+      [[ "${l1}" == /usr/bin/env ]] || printf '%s' "${l1}";;
+  esac
+  return 0
+}
+
+# CONDA itself when this machine can start it, else a way to start it here.
+#
+# A conda folder that was copied to a new place still names its old python on
+# the first line of bin/conda. On the Ames HPC (2026-12-15) the shared
+# miniforge3 was copied from /local/bdtools, a disk only the login node has, to
+# /project/shared/bdtools: conda worked on the login node, and on the compute
+# node the dashboard runs on it died with "/local/…/python: bad interpreter",
+# so IRMA and AMRFinderPlus were offered again after every try. The folder's
+# own bin/python runs from anywhere, so a one-line wrapper starts conda through
+# it. The wrapper keeps conda's own name, and say_conda names the real one.
+conda_runnable() {   # CONDA -> path
+  local c="$1" py base w
+  py="$(_script_python "${c}")"
+  if [[ -z "${py}" || "${py}" != /* || -x "${py}" ]]; then printf '%s\n' "${c}"; return 0; fi
+  base="$(cd "$(dirname "${c}")/.." 2>/dev/null && pwd)" || base=""
+  if [[ -z "${base}" || ! -x "${base}/bin/python" ]]; then printf '%s\n' "${c}"; return 0; fi
+  w="${BDTOOLS_HOME}/cache/conda-moved/$(printf '%s|%s' "${c}" "${py}" | cksum | cut -d' ' -f1)/$(basename "${c}")"
+  if [[ ! -x "${w}" ]]; then
+    { mkdir -p "$(dirname "${w}")" \
+        && printf '#!/bin/sh\n# conda: %s\n# names: %s\nexec "%s/bin/python" "%s" "$@"\n' \
+             "${c}" "${py}" "${base}" "${c}" > "${w}.$$" \
+        && chmod 755 "${w}.$$" && mv -f "${w}.$$" "${w}"; } 2>/dev/null \
+      || { rm -f "${w}.$$" 2>/dev/null; printf '%s\n' "${c}"; return 0; }
+  fi
+  printf '%s\n' "${w}"
 }
 
 # Resolve a real conda/mamba BINARY (never a shell function). conda's shell init
@@ -579,6 +626,12 @@ conda_for_env() {
 # environments" for kraken_id_parse_gui failed "conda/mamba not found" while the
 # site's conda, declared in sites/site.conf, launched vSNP fine.
 detect_conda() {
+  local c; c="$(_find_conda)" || return 1
+  conda_runnable "${c}"
+}
+
+# Where conda is, before asking whether it starts here (conda_runnable).
+_find_conda() {
   local base="${CONDA_BASE:-}" b p site
   site="$(site_conda_base 2>/dev/null || true)"
   [[ -n "${site}" && -x "${site}/bin/conda" ]] && { echo "${site}/bin/conda"; return 0; }
@@ -612,7 +665,7 @@ detect_conda() {
 
 # The conda base directory (parent of bin/) for the resolved binary, or empty.
 conda_base_dir() {
-  local bin; bin="$(detect_conda 2>/dev/null || true)"
+  local bin; bin="$(_find_conda 2>/dev/null || true)"
   [[ -n "${bin}" ]] && dirname "$(dirname "${bin}")"
 }
 
@@ -1446,8 +1499,14 @@ _CONDA_SAID=""
 say_conda() {   # CONDA
   [[ "${_CONDA_SAID}" == "$1" ]] && return 0
   _CONDA_SAID="$1"
-  local d; d="$(conda_describe "$1")"
-  info "  conda: $1 (${d})"
+  local d real="$1" names=""; d="$(conda_describe "$1")"
+  case "$1" in
+    */cache/conda-moved/*)
+      real="$(sed -n 's/^# conda: //p' "$1" 2>/dev/null | head -1)"
+      names="$(sed -n 's/^# names: //p' "$1" 2>/dev/null | head -1)";;
+  esac
+  info "  conda: ${real} (${d})"
+  [[ -z "${names}" ]] || info "    started through its own python: its first line names ${names}, which is not on this machine"
   if [[ "${d}" == "did not run" ]]; then
     warn "this account could not run that conda (\`$1 --version\` gave nothing), so nothing below can be solved"
     info "  check it:  bin/bdtools access conda"

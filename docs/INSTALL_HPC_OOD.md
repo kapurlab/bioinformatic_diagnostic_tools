@@ -1173,7 +1173,7 @@ moved and what has to be rebuilt:
 | Reference databases | `DATABASES_ROOT` | **Move.** Plain files: `rsync -a` them to the new root. |
 | Umbrella and tool checkouts | `TOOLS_ROOT/<repo>` | **Move or re-clone.** A git checkout does not depend on its path. |
 | Tool environments | `TOOLS_ROOT/<tool>/env`, `TOOLS_ROOT/vsnp3` | **Rebuild.** conda writes absolute paths into scripts and libraries, so a moved env fails in ways that look unrelated. |
-| conda base, if it was under the old root | `CONDA_BASE` | **Reinstall** miniforge at the new path before rebuilding. |
+| conda base, if it was under the old root | `CONDA_BASE` | **Reinstall** miniforge at the new path before rebuilding. A copied one still names its old python on the first line of `bin/conda`. bdtools starts such a conda through the copy's own python, so package updates work until it is reinstalled; typed by hand it fails with `bad interpreter` wherever the old path is missing. |
 | The card | `$SYS_APPS_DIR/bdtools_dashboard` | **Re-render.** The installer writes `TOOLS_ROOT` into its session script, so it still points at the old path until Step 5 runs again. |
 
 In order:

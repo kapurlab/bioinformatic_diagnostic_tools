@@ -727,6 +727,8 @@ window asks for one, and you can add it there.
    below the boxes counts every VCF Step 1 has added. If you excluded samples
    in Step 1 Results, a second number beside it, **· M will be run**, says how
    many the next Run compares; the excluded ones are marked in the list.
+   If you copied a VCF into the folder yourself, click **Refresh** beside the
+   heading: it reads the folder again and names what is new.
 2. Click **Run**. It first copies in anything missing (your Step 1 VCFs, any
    ticked reference database), checks that they all used the **same
    reference** (it refuses to mix references — that's correct behavior), then

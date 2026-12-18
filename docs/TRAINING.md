@@ -703,7 +703,10 @@ window asks for one, and you can add it there.
 
 1. In **Step 1 Results**, find the sample's row. A sample flagged REVIEW or FAIL
    has a **Clean reads…** button beside its name. Click it. (For any other
-   sample: click **Files** in its row, then **🧬 Kraken ID**.)
+   sample: click **Files** in its row, then **🧬 Kraken ID**.) A sample whose
+   Step 1 run stopped with an error has a row too, marked **ERROR** with the
+   reason beneath; its **Kraken ID…** button opens the same window on
+   **Kraken + Krona only**, to see what is in the sample.
 2. The **Run Kraken ID Parse** window opens with **Parse reads only (skip
    BLAST)** chosen. Set **Target name** to **Mycobacterium tuberculosis
    complex** — this keeps only the reads that classify to the complex and drops

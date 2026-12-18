@@ -720,6 +720,13 @@ window asks for one, and you can add it there.
    Tick **Exclude** for the original, uncleaned sample so Step 2 compares the
    clean one.
 
+> **Which samples have been through Kraken?** Each shows **✓ Kraken** beside
+> its name in Step 1 Results. Click it to open the row's **Files**: there is
+> one **📊 Krona** button for each Kraken2 database the sample was run against,
+> with the database's name on it. Run the same database again and its button
+> opens the newest chart; the earlier charts stay in **Open Folder**. A chart
+> from before vSNP recorded the database may be named by its date instead.
+
 ### Step 2 — build the SNP table and tree
 
 1. Go to **Step 2**. On the **Compare this project** tab, leave box 1 (this

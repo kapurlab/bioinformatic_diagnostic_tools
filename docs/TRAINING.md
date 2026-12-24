@@ -1146,8 +1146,8 @@ everything is the vSNP3 you already know.
 > walks through this same module one step per page, with what you should see
 > after each step.
 
-**Input.** Any of four, mixed freely in one project: a **MinKNOW run folder**
-(nanopore, one FASTQ per barcode), **FASTQ files** you already have, **public
+**Input.** Any of four, mixed freely in one project: a **Nanopore run folder**
+(one FASTQ per barcode, as MinKNOW wrote it), **FASTQ files** you already have, **public
 reads from SRA**, or a **sequence instead of reads** (a FASTA, a GenBank file, or
 an accession).
 
@@ -1185,7 +1185,7 @@ HM625673	GenBank genome, serotype O (O/K/48/2005, Kenya)	Sequences tab
 1. **Launch** **vSNP3**. In **Projects**, type a name (e.g. `FMDV_training`).
    In the reference list beside it choose **FMDV mode (reference chosen per
    sample)**, then click **Create**. Click the new project to select it.
-2. Look at **Inputs**. It has four tabs: **MinKNOW run**,
+2. Look at **Inputs**. It has four tabs: **Nanopore run**,
    **FASTQ files**, **Sequences**, **SRA**. Whatever tab the data comes in by,
    it lands on the right under **Ready to run**.
 3. Click the **SRA** tab. Paste the two `SRR` accessions, one per line, and
@@ -1208,7 +1208,7 @@ HM625673	GenBank genome, serotype O (O/K/48/2005, Kenya)	Sequences tab
    Click **Run**. Four samples take about a minute.
 7. In **Step 1 Results**, click **Refresh**.
 
-> 🧪 **Have a MinKNOW run?** On the **MinKNOW run** tab, paste the run folder
+> 🧪 **Have a nanopore run?** On the **Nanopore run** tab, paste the run folder
 > MinKNOW wrote (the one holding `fastq_pass/`) and click **Preview**. Each
 > barcode is listed with the name its `sample_sheet.csv` gives it (columns
 > `barcode,sample_id`; the tab has a template). Nothing is written until you
@@ -1228,6 +1228,14 @@ One row per sample. You should see:
 - **Reference** — the lineage genome this sample's reads chose. Different
   samples in one project have different references; that is the point of the
   mode.
+- **Reference choice** — a list above the table, once the project has been run
+  under more than one choice. Set the serotype, topotype or genome in **Step 1**
+  to something other than **Auto** and click **Run**: the samples are aligned
+  again against that choice, and the results you already had are kept. The list
+  then holds both, and picking one shows its results straight away — nothing is
+  run again. Step 2, the reports and IGV all read whichever choice is shown.
+  Each choice keeps a full set of alignments, so **The choices this project
+  keeps**, under the list, can throw one away.
 - **Serotype** and **Lineage** — the reads' vote. **Topotype (VP1)** — the
   typing: the sample's own VP1 sequence compared against about nine thousand
   GenBank VP1 records, named after the nearest annotated one.

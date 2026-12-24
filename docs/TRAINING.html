@@ -1533,8 +1533,8 @@ everything is the vSNP3 you already know.</p>
 walks through this same module one step per page, with what you should see
 after each step.</p>
 </blockquote>
-<p><strong>Input.</strong> Any of four, mixed freely in one project: a <strong>MinKNOW run folder</strong>
-(nanopore, one FASTQ per barcode), <strong>FASTQ files</strong> you already have, <strong>public
+<p><strong>Input.</strong> Any of four, mixed freely in one project: a <strong>Nanopore run folder</strong>
+(one FASTQ per barcode, as MinKNOW wrote it), <strong>FASTQ files</strong> you already have, <strong>public
 reads from SRA</strong>, or a <strong>sequence instead of reads</strong> (a FASTA, a GenBank file, or
 an accession).</p>
 <h3 id="before-you-begin--one-time-setup">Before you begin — one-time setup</h3>
@@ -1561,7 +1561,7 @@ HM625673	GenBank genome, serotype O (O/K/48/2005, Kenya)	Sequences tab
 <li><strong>Launch</strong> <strong>vSNP3</strong>. In <strong>Projects</strong>, type a name (e.g. <code>FMDV_training</code>).
 In the reference list beside it choose <strong>FMDV mode (reference chosen per
 sample)</strong>, then click <strong>Create</strong>. Click the new project to select it.</li>
-<li>Look at <strong>Inputs</strong>. It has four tabs: <strong>MinKNOW run</strong>,
+<li>Look at <strong>Inputs</strong>. It has four tabs: <strong>Nanopore run</strong>,
 <strong>FASTQ files</strong>, <strong>Sequences</strong>, <strong>SRA</strong>. Whatever tab the data comes in by,
 it lands on the right under <strong>Ready to run</strong>.</li>
 <li>Click the <strong>SRA</strong> tab. Paste the two <code>SRR</code> accessions, one per line, and
@@ -1588,7 +1588,7 @@ Click <strong>Run</strong>. Four samples take about a minute.</li>
 <li>In <strong>Step 1 Results</strong>, click <strong>Refresh</strong>.</li>
 </ol>
 <blockquote>
-<p>🧪 <strong>Have a MinKNOW run?</strong> On the <strong>MinKNOW run</strong> tab, paste the run folder
+<p>🧪 <strong>Have a nanopore run?</strong> On the <strong>Nanopore run</strong> tab, paste the run folder
 MinKNOW wrote (the one holding <code>fastq_pass/</code>) and click <strong>Preview</strong>. Each
 barcode is listed with the name its <code>sample_sheet.csv</code> gives it (columns
 <code>barcode,sample_id</code>; the tab has a template). Nothing is written until you
@@ -1651,6 +1651,14 @@ click <strong>Import</strong>. Each barcode becomes one FASTQ under <strong>Read
 <li><strong>Reference</strong> — the lineage genome this sample's reads chose. Different
 samples in one project have different references; that is the point of the
 mode.</li>
+<li><strong>Reference choice</strong> — a list above the table, once the project has been run
+under more than one choice. Set the serotype, topotype or genome in <strong>Step 1</strong>
+to something other than <strong>Auto</strong> and click <strong>Run</strong>: the samples are aligned
+again against that choice, and the results you already had are kept. The list
+then holds both, and picking one shows its results straight away — nothing is
+run again. Step 2, the reports and IGV all read whichever choice is shown.
+Each choice keeps a full set of alignments, so <strong>The choices this project
+keeps</strong>, under the list, can throw one away.</li>
 <li><strong>Serotype</strong> and <strong>Lineage</strong> — the reads' vote. <strong>Topotype (VP1)</strong> — the
 typing: the sample's own VP1 sequence compared against about nine thousand
 GenBank VP1 records, named after the nearest annotated one.</li>

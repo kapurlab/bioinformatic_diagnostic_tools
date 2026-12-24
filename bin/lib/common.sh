@@ -286,22 +286,41 @@ site_tools_root() {
   )
 }
 
+# git_trust DIR — let the git commands of THIS shell (and what it starts) open a
+# checkout another account owns, by adding DIR to safe.directory in the
+# environment. Nothing is written to anyone's git config, and it ends with the
+# shell. Honoured from git 2.38; an older git ignores it and keeps refusing.
+git_trust() {
+  local d="$1" real n
+  real="$(cd "${d}" 2>/dev/null && pwd -P)" || real="${d}"
+  n="${GIT_CONFIG_COUNT:-0}"
+  export "GIT_CONFIG_KEY_${n}=safe.directory" "GIT_CONFIG_VALUE_${n}=${d}" \
+         "GIT_CONFIG_KEY_$((n + 1))=safe.directory" "GIT_CONFIG_VALUE_$((n + 1))=${real}" \
+         "GIT_CONFIG_COUNT=$((n + 2))"
+}
+
+# may_deploy_to DIR — has this account been given the checkout to change? The
+# filesystem already answers that: on a shared site the tools dir is group-
+# writable to the accounts that deploy, whoever ran the original install. Never
+# true for root, which can write everything, so being able to write proves
+# nothing: git's refusal is what stops root running hooks from a tree some other
+# account controls.
+may_deploy_to() {
+  [[ "${EUID}" -ne 0 && -w "$1" && -w "$1/.git" && -w "$1/.git/objects" ]]
+}
+
 # git_read DIR ARGS... — one READ-ONLY git command in a checkout of this
 # deployment, for any account (lock-step with suite_common.git_read). git 2.35.2+
 # refuses a repository another account owns, so on a site only the owners could
-# read which release a shared checkout is on. safe.directory is set for this one
-# command (command scope, git 2.38+); an older git that ignores it is handed the
-# repository explicitly, which it does not check. Never use it for fetch,
-# checkout or pull: those keep git's refusal.
+# read which release a shared checkout is on. The trust is for this one command;
+# an older git that ignores it is handed the repository explicitly, which it does
+# not check. Never use it for fetch, checkout or pull: those need may_deploy_to
+# first (sync.sh), or git's refusal.
 git_read() {
   local d="$1"; shift
-  local real n
-  real="$(cd "${d}" 2>/dev/null && pwd -P)" || real="${d}"
-  n="${GIT_CONFIG_COUNT:-0}"
   (
-    export "GIT_CONFIG_KEY_${n}=safe.directory" "GIT_CONFIG_VALUE_${n}=${d}" \
-           "GIT_CONFIG_KEY_$((n + 1))=safe.directory" "GIT_CONFIG_VALUE_$((n + 1))=${real}" \
-           "GIT_CONFIG_COUNT=$((n + 2))" GIT_TERMINAL_PROMPT=0
+    git_trust "${d}"
+    export GIT_TERMINAL_PROMPT=0
     git -C "${d}" "$@" 2>/dev/null || git --git-dir="${d}/.git" --work-tree="${d}" "$@"
   )
 }

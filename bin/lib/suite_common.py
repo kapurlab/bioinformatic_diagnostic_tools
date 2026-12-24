@@ -327,9 +327,11 @@ def git_read(directory, *args, timeout=15):
     git metadata is trusted for READING them: safe.directory is set for this
     one command (command scope, honoured from git 2.38), and an older git that
     ignores it is given the repository explicitly, which it does not check.
-    Commands that write (fetch, checkout, pull) do not come through here and
-    keep git's refusal, so a shared tree is only ever changed by an account
-    its owner configured for it. Never prompts: a credential prompt in a
+    Commands that write (fetch, checkout, pull) do not come through here:
+    `bdtools sync` trusts a checkout only when the account can write it
+    (common.sh:may_deploy_to), and everything else keeps git's refusal, so a
+    shared tree is only ever changed by an account it was shared with for
+    that. Never prompts: a credential prompt in a
     background check would hang it until the timeout.
     """
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0")

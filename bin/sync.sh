@@ -19,7 +19,10 @@
 #     tag already carries, and treating them as human edits is what stopped
 #     sync deploying at all. Untracked files (built envs, scratch) never block;
 #   * ood/apps/** site-localized card config is carried ACROSS the move;
-#   * a missing/git-less checkout is reported and skipped, not an error.
+#   * a missing/git-less checkout is reported and skipped, not an error;
+#   * a checkout ANOTHER account installed is synced like any other when this
+#     account can write it (common.sh:may_deploy_to). Nobody has to add
+#     safe.directory entries to their git config first.
 #
 # CODE ONLY, on purpose: conda envs and OOD cards are not touched — a release
 # that changes those goes through `bdtools install --server <tool>` as a
@@ -34,7 +37,7 @@
 #
 # Idempotent and cron-safe: quiet "already current" lines, non-zero exit only
 # when something that should have moved could not (fetch failure, non-ff,
-# source edits, or a branch with nothing upstream to sync to).
+# source edits in its way, or a branch with nothing upstream to sync to).
 set -euo pipefail
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/common.sh"
 
@@ -43,7 +46,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --toolsdir) TOOLSDIR="$2"; shift 2;;
     --dry-run)  DRY_RUN=1; export DRY_RUN; shift;;
-    -h|--help)  sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 0;;
+    -h|--help)  sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0;;
     -*)         die "unknown option: $1";;
     *)          TARGET="$1"; shift;;
   esac
@@ -61,6 +64,22 @@ fi
 [[ -d "${TOOLSDIR}" ]] || die "not a directory: ${TOOLSDIR}"
 
 targets() { if [[ "${TARGET}" == "all" ]]; then manifest_names; else echo "${TARGET}"; fi; }
+
+# already_there NAME DIR — is the checkout on the very commit sync would move it
+# to? Same target as sync_one: origin's tip for a branch deploy, the pin for a
+# detached one. Unknown (offline, tag not fetched) is "no".
+already_there() {
+  local name="$1" dir="$2" head branch pin want=""
+  head="$(git -C "${dir}" rev-parse -q --verify HEAD 2>/dev/null)" || return 1
+  if branch="$(git -C "${dir}" symbolic-ref --short -q HEAD)"; then
+    want="$(GIT_TERMINAL_PROMPT=0 git -C "${dir}" ls-remote origin "refs/heads/${branch}" 2>/dev/null | awk 'NR == 1 {print $1}')" || return 1
+  else
+    pin="$(manifest_get "${name}" version)"
+    [[ -n "${pin}" ]] || return 1
+    want="$(git -C "${dir}" rev-parse -q --verify "${pin}^{commit}" 2>/dev/null)" || return 1
+  fi
+  [[ -n "${want}" && "${want}" == "${head}" ]]
+}
 
 FAILED=()
 sync_one() {
@@ -80,9 +99,22 @@ sync_one() {
   # appeared because the fetch was never reached (ICAR-NIVEDI, 2026-09-01:
   # eight tools, 58 KB of usage text, the one line per tool that mattered lost
   # in it).
+  #
+  # A shared site has more than one deployer, and each tool belongs to whichever
+  # of them happened to install it. Requiring every deployer to mark every
+  # checkout safe by hand meant sync worked for the owner and failed for the
+  # next account, one tool at a time, from a dashboard button that cannot run
+  # `git config` for them (live 2026-12-24, this site: four of nine refused, all
+  # group-writable to the account that was refused). Being able to write the
+  # checkout is the permission that counts, so trust it for this run.
   local probe_err
+  if may_deploy_to "${dir}"; then git_trust "${dir}"; fi
   if ! probe_err="$(git -C "${dir}" rev-parse --git-dir 2>&1)"; then
-    if [[ "${probe_err}" == *"dubious ownership"* ]]; then
+    if [[ "${probe_err}" == *"dubious ownership"* && "${EUID}" -ne 0 ]] && ! may_deploy_to "${dir}"; then
+      # Marking it safe would only move the failure to the fetch.
+      warn "${name}: $(id -un) cannot write ${dir} (owned by $(ls -ld "${dir}" | awk '{print $3 ":" $4}')) — skipped."
+      warn "    Run \`bdtools sync\` as its owner, or have this account given write access to it."
+    elif [[ "${probe_err}" == *"dubious ownership"* ]]; then
       warn "${name}: git refuses ${dir} (owned by another user). Mark it safe once, then re-run:"
       warn "    git config --global --add safe.directory ${dir}"
     else
@@ -110,6 +142,13 @@ sync_one() {
   # checkout to find out whether it was their edit or the interpreter's.
   local blocking
   blocking="$(tool_blocking_edits "${dir}")"
+  if [[ -n "${blocking}" ]] && already_there "${name}" "${dir}"; then
+    # Nothing to move, so nothing was prevented. Counting this as a failure made
+    # every `sync all` on the site end in an error, whatever else it delivered,
+    # for as long as someone's work in progress sat in one tool.
+    log "${name}: already current ($(git -C "${dir}" describe --tags --always 2>/dev/null || echo '?')); $(printf '%s\n' "${blocking}" | wc -l | tr -d ' ') locally edited file(s) left alone — commit or stash them before its next release"
+    return 0
+  fi
   if [[ -n "${blocking}" ]]; then
     warn "${name}: local source changes in ${dir} — skipped (commit/stash them, then re-run)"
     while IFS= read -r p; do [[ -n "${p}" ]] && warn "    ${p}"; done <<< "${blocking}"
